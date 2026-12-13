@@ -1,37 +1,34 @@
-import { Calculator } from 'lucide-react';
+import { Calculator, ExternalLink } from 'lucide-react';
 
 const GRANTS_CALCULATOR_URL = 'https://calculator-lajneh2.vercel.app/';
 
 export function GrantsCalculatorSection() {
   return (
-    <section className="eng-card-lg p-4 sm:p-6 no-print">
-      <div className="mb-4">
-        <h2 className="text-base sm:text-lg font-bold text-[#5E000B]">
-          حاسبة نقاط القروض والمنح الداخلية
-        </h2>
-      </div>
-
+    <section className="rounded-2xl bg-gradient-to-l from-[#5E000B] via-[#860110] to-[#960112] border-2 border-[#FFA800]/75 shadow-md overflow-hidden no-print">
       <a
         href={GRANTS_CALCULATOR_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="group flex items-center gap-3.5 rounded-xl border border-[rgba(94,0,11,0.14)] bg-white p-3.5 sm:p-4 transition-all duration-200 hover:border-[#FFA800] hover:bg-[#FFF9EF]"
+        className="group flex items-center justify-between gap-3 p-3.5 sm:p-5 text-white hover:bg-black/10 transition-colors"
       >
-        <div className="h-12 w-12 shrink-0 rounded-xl border border-[rgba(94,0,11,0.12)] bg-[#FFF1D6] text-[#960112] flex items-center justify-center">
-          <Calculator className="h-5 w-5" />
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="text-sm sm:text-base font-bold text-[#5E000B] group-hover:text-[#960112] leading-snug">
-            موقع حاسبة نقاط القروض والمنح الداخلية
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-11 w-11 sm:h-12 sm:w-12 shrink-0 rounded-xl bg-[#FFA800] text-[#23080B] flex items-center justify-center shadow-sm">
+            <Calculator className="h-5 w-5 sm:h-6 sm:w-6" />
           </div>
-          <p className="mt-0.5 text-xs text-[#5C3A3E] leading-relaxed">
-            احسب نقاطك التقريبية للتنافس على المنح والقروض الداخلية لطلبة الجامعات الأردنية
-          </p>
+
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-extrabold text-white leading-snug">
+              حاسبة نقاط القروض والمنح الداخلية
+            </h2>
+            <p className="mt-0.5 text-[11px] sm:text-xs text-[#FFF1D6]/90 leading-relaxed line-clamp-2">
+              احسب نقاطك التقريبية للتنافس على المنح والقروض الداخلية لطلبة الجامعات الأردنية
+            </p>
+          </div>
         </div>
 
-        <span className="hidden sm:inline-block shrink-0 text-xs font-bold text-[#960112] group-hover:text-[#5E000B] whitespace-nowrap">
-          فتح الموقع
+        <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-[#FFA800] group-hover:bg-[#ffba33] text-[#23080B] text-xs font-extrabold whitespace-nowrap transition-colors">
+          <span>فتح الحاسبة</span>
+          <ExternalLink className="h-3.5 w-3.5" />
         </span>
       </a>
     </section>

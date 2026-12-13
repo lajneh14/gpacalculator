@@ -1,24 +1,20 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { deleteApp, getApp, getApps, initializeApp } from 'firebase/app';
 import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut,
   createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  updatePassword,
   EmailAuthProvider,
+  getAuth,
   reauthenticateWithCredential,
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
 } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',
@@ -81,10 +77,6 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-export async function signInWithGooglePopup() {
-  return signInWithPopup(auth, googleProvider);
-}
-
 export function formatRootUsernameAsEmail(username: string): string {
   const cleaned = username
     .trim()
@@ -103,14 +95,46 @@ export async function signInRootOwnerCredentials(username: string, password: str
   return signInWithEmailAndPassword(auth, email, password);
 }
 
-export async function changeCurrentRootPassword(currentPassword: string, newPassword: string) {
+export async function changeCurrentUserPassword(currentPassword: string, newPassword: string) {
   const user = auth.currentUser;
   if (!user || !user.email) {
-    throw new Error('لا توجد جلسة مالك نشطة.');
+    throw new Error('لا توجد جلسة نشطة حالياً.');
   }
   const cred = EmailAuthProvider.credential(user.email, currentPassword);
   await reauthenticateWithCredential(user, cred);
   await updatePassword(user, newPassword);
+}
+
+/**
+ * Provisions a new staff Firebase Auth credential using an isolated secondary Firebase App
+ * so the active Root Owner / Super Admin session stays signed in uninterrupted.
+ */
+export async function provisionStaffAuthAccount(
+  usernameHint: string,
+  password: string
+): Promise<{ uid: string; authEmail: string }> {
+  const appName = `staff_prov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const cleanHint = usernameHint
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .slice(0, 24) || 'adm';
+  const uniqueEmail = `${cleanHint}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@staff.engvault`;
+
+  const secApp = initializeApp(firebaseConfig, appName);
+  const secAuth = getAuth(secApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(secAuth, uniqueEmail, password);
+    const uid = cred.user.uid;
+    await signOut(secAuth).catch(() => {});
+    return { uid, authEmail: uniqueEmail };
+  } finally {
+    await deleteApp(secApp).catch(() => {});
+  }
+}
+
+export async function signInStaffCredentials(authEmail: string, password: string) {
+  return signInWithEmailAndPassword(auth, authEmail, password);
 }
 
 export async function signOutFirebase() {

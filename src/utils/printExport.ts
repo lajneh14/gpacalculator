@@ -21,8 +21,7 @@ async function assetToDataUri(url: string): Promise<string> {
 export async function downloadOfflinePrintableHtml(
   config: CalculatorSiteConfig,
   university: UniversityProfile,
-  result: GpaCalculationResult,
-  governorate: string
+  result: GpaCalculationResult
 ): Promise<void> {
   const [engLogoData, tasharakLogoData] = await Promise.all([
     assetToDataUri(BRAND_LOGOS.engineering),
@@ -93,7 +92,7 @@ export async function downloadOfflinePrintableHtml(
     pointer-events: none;
     gap: 14px;
   }
-  .watermark img { height: 96px; object-fit: contain; }
+  .watermark img { height: 96px; width: 96px; object-fit: contain; border-radius: 12px; }
   .watermark span { font-size: 20px; font-weight: 700; color: #5E000B; }
   .header {
     display: flex;
@@ -106,7 +105,8 @@ export async function downloadOfflinePrintableHtml(
     z-index: 1;
   }
   .logos { display: flex; align-items: center; gap: 14px; }
-  .logos img { height: 58px; width: 58px; object-fit: contain; border-radius: 10px; background: #fff; padding: 4px; border: 1px solid rgba(94,0,11,0.12); }
+  .logos img.eng-logo { height: 58px; width: 58px; object-fit: contain; border-radius: 10px; background: #fff; padding: 4px; border: 1px solid rgba(94,0,11,0.12); }
+  .logos img.tasharak-logo { height: 58px; width: 58px; object-fit: contain; border-radius: 10px; background: #fff; padding: 4px; border: 1px solid rgba(94,0,11,0.12); }
   .title h1 { margin: 0 0 4px; color: #5E000B; font-size: 22px; }
   .title p { margin: 0; color: #5C3A3E; font-size: 13px; }
   .hero-score {
@@ -198,8 +198,8 @@ export async function downloadOfflinePrintableHtml(
   <div class="sheet">
     <div class="watermark">
       <div style="display:flex;gap:24px;align-items:center;">
-        <img src="${engLogoData}" alt="لجنة كلية الهندسة" />
-        <img src="${tasharakLogoData}" alt="تشارك" />
+        <img src="${engLogoData}" alt="لجنة كلية الهندسة" style="background:#fff;padding:4px;" />
+        <img src="${tasharakLogoData}" alt="تشارك" style="background:#fff;padding:4px;" />
       </div>
       <span>لجنة كلية الهندسة • التجمع الشبابي تشارك</span>
     </div>
@@ -209,8 +209,8 @@ export async function downloadOfflinePrintableHtml(
         <p>${escapeHtml(config.siteName)} • ${escapeHtml(university.name)}</p>
       </div>
       <div class="logos">
-        <img src="${engLogoData}" alt="لجنة كلية الهندسة" />
-        <img src="${tasharakLogoData}" alt="التجمع الشبابي تشارك" />
+        <img class="eng-logo" src="${engLogoData}" alt="لجنة كلية الهندسة" />
+        <img class="tasharak-logo" src="${tasharakLogoData}" alt="التجمع الشبابي تشارك" />
       </div>
     </div>
     <div class="hero-score">

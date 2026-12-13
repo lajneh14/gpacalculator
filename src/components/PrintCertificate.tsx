@@ -7,14 +7,12 @@ interface PrintCertificateProps {
   config: CalculatorSiteConfig;
   university: UniversityProfile;
   result: GpaCalculationResult;
-  governorate: string;
 }
 
 export function PrintCertificate({
   config,
   university,
   result,
-  governorate,
 }: PrintCertificateProps) {
   const primaryValue = !result.isValid
     ? '—'
@@ -30,8 +28,16 @@ export function PrintCertificate({
       <div className="eng-card-watermark">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="flex items-center gap-5">
-            <img src={BRAND_LOGOS.engineering} alt="" className="h-24 w-24 object-contain" />
-            <img src={BRAND_LOGOS.tasharak} alt="" className="h-20 w-auto object-contain" />
+            <img
+              src={BRAND_LOGOS.engineering}
+              alt=""
+              className="h-24 w-24 object-contain rounded-xl bg-white p-1"
+            />
+            <img
+              src={BRAND_LOGOS.tasharak}
+              alt=""
+              className="h-24 w-24 object-contain rounded-xl bg-white p-1"
+            />
           </div>
           <span className="text-lg font-extrabold text-[#5E000B]">
             لجنة كلية الهندسة • التجمع الشبابي تشارك
@@ -48,8 +54,16 @@ export function PrintCertificate({
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <img src={BRAND_LOGOS.engineering} alt="لجنة كلية الهندسة" className="h-14 w-14 object-contain" />
-            <img src={BRAND_LOGOS.tasharak} alt="تشارك" className="h-12 w-auto object-contain" />
+            <img
+              src={BRAND_LOGOS.engineering}
+              alt="لجنة كلية الهندسة"
+              className="h-14 w-14 object-contain rounded-xl bg-white p-1 border border-[#5E000B]/15"
+            />
+            <img
+              src={BRAND_LOGOS.tasharak}
+              alt="تشارك"
+              className="h-14 w-14 object-contain rounded-xl bg-white p-1 border border-[#5E000B]/15"
+            />
           </div>
         </div>
 
@@ -128,9 +142,7 @@ export function PrintCertificate({
         )}
 
         <div className="pt-4 border-t border-[#5E000B]/15 flex items-center justify-between text-xs text-[#5C3A3E]">
-          <span>
-            تاريخ الإصدار: {formatDateArabic(Date.now())}
-          </span>
+          <span>تاريخ الإصدار: {formatDateArabic(Date.now())}</span>
           <span>{config.disclaimerTitle}</span>
         </div>
       </div>

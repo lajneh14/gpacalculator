@@ -13,19 +13,28 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { CalculatorSiteConfig, DEFAULT_CALCULATOR_CONFIG } from '../data/defaultConfig';
+import {
+  CalculatorSiteConfig,
+  DEFAULT_CALCULATOR_CONFIG,
+  normalizeBrandLogoUrl,
+} from '../data/defaultConfig';
 import { AnalyticsRecord, summarizeAnalytics } from './analyticsService';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  db,
+  handleFirestoreError,
+  OperationType,
+  provisionStaffAuthAccount,
+} from './firebase';
 
-export const OWNER_EMAIL = 'lajneh14@gmail.com';
+export const STAFF_USERNAME_PATTERN = /^[a-z0-9._-]{2,64}$/;
 
 export interface AdminAccountRecord {
-  email: string;
+  uid: string;
+  username: string;
+  authEmail: string;
   displayName: string;
   role: 'admin' | 'super_admin';
   status: 'active' | 'frozen' | 'wiped';
-  passcodeHash: string;
-  mustSetPasscode: boolean;
   sessionVersion: number;
   createdBy: string;
   createdAtMs: number;
@@ -66,7 +75,8 @@ export interface AuditLogEntry {
 
 export interface AccessLogEntry {
   id: string;
-  email: string;
+  username: string;
+  displayName: string;
   uid: string;
   portal: 'sys_ctrl' | 'root_vault';
   outcome: 'granted_admin' | 'granted_super' | 'granted_root' | 'denied_unauthorized' | 'frozen_blocked';
@@ -74,17 +84,15 @@ export interface AccessLogEntry {
   os: string;
   browser: string;
   screenResolution: string;
-  timezone: string;
-  geoStatus: 'granted' | 'denied' | 'unavailable' | 'skipped';
-  latitude?: number;
-  longitude?: number;
-  mapUrl?: string;
   createdAtMs: number;
 }
+
+export type SnapshotType = 'pre_edit' | 'post_edit' | 'restore' | 'manual';
 
 export interface ConfigSnapshotRecord {
   id: string;
   label: string;
+  snapshotType: SnapshotType;
   config: CalculatorSiteConfig;
   createdBy: string;
   createdAtMs: number;
@@ -122,22 +130,35 @@ export function normalizeUrl(url: string): string {
   return `https://${trimmed}`;
 }
 
+export function normalizeConfigShape(data: Partial<CalculatorSiteConfig>): CalculatorSiteConfig {
+  const mergedSections = {
+    ...DEFAULT_CALCULATOR_CONFIG.sections,
+    ...(data.sections || {}),
+  };
+  if (mergedSections.linksTitle === 'القنوات والصفحات الرسمية') {
+    mergedSections.linksTitle = 'الصفحات الرسمية';
+  }
+  const rawLinks = Array.isArray(data.officialLinks)
+    ? data.officialLinks
+    : DEFAULT_CALCULATOR_CONFIG.officialLinks;
+
+  return {
+    ...DEFAULT_CALCULATOR_CONFIG,
+    ...data,
+    sections: mergedSections,
+    layout: { ...DEFAULT_CALCULATOR_CONFIG.layout, ...(data.layout || {}) },
+    officialLinks: rawLinks.map((lnk) => ({
+      ...lnk,
+      logoUrl: normalizeBrandLogoUrl(lnk.logoUrl),
+    })),
+  };
+}
+
 export async function fetchPublicConfig(): Promise<CalculatorSiteConfig> {
   try {
     const snap = await getDoc(doc(db, 'config', 'calculator'));
     if (!snap.exists()) return DEFAULT_CALCULATOR_CONFIG;
-    const data = snap.data() as Partial<CalculatorSiteConfig>;
-    const mergedSections = { ...DEFAULT_CALCULATOR_CONFIG.sections, ...(data.sections || {}) };
-    if (mergedSections.linksTitle === 'القنوات والصفحات الرسمية') {
-      mergedSections.linksTitle = 'الصفحات الرسمية';
-    }
-    return {
-      ...DEFAULT_CALCULATOR_CONFIG,
-      ...data,
-      sections: mergedSections,
-      layout: { ...DEFAULT_CALCULATOR_CONFIG.layout, ...(data.layout || {}) },
-      officialLinks: Array.isArray(data.officialLinks) ? data.officialLinks : DEFAULT_CALCULATOR_CONFIG.officialLinks,
-    };
+    return normalizeConfigShape(snap.data() as Partial<CalculatorSiteConfig>);
   } catch {
     return DEFAULT_CALCULATOR_CONFIG;
   }
@@ -152,7 +173,7 @@ export async function fetchEmergencyState(): Promise<EmergencyState> {
         maintenanceMessage: 'الموقع قيد التحديث الهندسي الطارئ حالياً، سنعود للعمل خلال دقائق قليلة.',
         adminsFrozen: false,
         globalSessionCutoff: 0,
-        updatedBy: OWNER_EMAIL,
+        updatedBy: 'root_admin',
         updatedAtMs: 0,
       };
     }
@@ -162,7 +183,7 @@ export async function fetchEmergencyState(): Promise<EmergencyState> {
       maintenanceMessage: String(d.maintenanceMessage || 'الموقع قيد التحديث الطارئ حالياً.'),
       adminsFrozen: Boolean(d.adminsFrozen),
       globalSessionCutoff: Number(d.globalSessionCutoff || 0),
-      updatedBy: String(d.updatedBy || OWNER_EMAIL),
+      updatedBy: String(d.updatedBy || 'root_admin'),
       updatedAtMs: toMs(d.updatedAt),
     };
   } catch {
@@ -171,26 +192,47 @@ export async function fetchEmergencyState(): Promise<EmergencyState> {
       maintenanceMessage: 'الموقع قيد التحديث الطارئ حالياً.',
       adminsFrozen: false,
       globalSessionCutoff: 0,
-      updatedBy: OWNER_EMAIL,
+      updatedBy: 'root_admin',
       updatedAtMs: 0,
     };
   }
 }
 
-export async function fetchAdminRecord(email: string): Promise<AdminAccountRecord | null> {
-  const cleanEmail = email.trim().toLowerCase();
-  const path = `admins/${cleanEmail}`;
+export async function fetchStaffLookupAuthEmail(
+  username: string
+): Promise<{ authEmail: string; uid: string } | null> {
+  const clean = username.trim().toLowerCase();
+  if (!STAFF_USERNAME_PATTERN.test(clean)) return null;
+  const path = `staff_lookup/${clean}`;
   try {
-    const snap = await getDoc(doc(db, 'admins', cleanEmail));
+    const snap = await getDoc(doc(db, 'staff_lookup', clean));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    if (!d.authEmail || !d.uid) return null;
+    return {
+      authEmail: String(d.authEmail),
+      uid: String(d.uid),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function fetchAdminRecordByUid(uid: string): Promise<AdminAccountRecord | null> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return null;
+  const path = `admins/${cleanUid}`;
+  try {
+    const snap = await getDoc(doc(db, 'admins', cleanUid));
     if (!snap.exists()) return null;
     const d = snap.data();
     return {
-      email: String(d.email),
-      displayName: String(d.displayName || cleanEmail),
+      uid: String(d.uid || cleanUid),
+      username: String(d.username || cleanUid),
+      authEmail: String(d.authEmail || ''),
+      displayName: String(d.displayName || d.username || cleanUid),
       role: d.role === 'super_admin' ? 'super_admin' : 'admin',
       status: d.status === 'frozen' || d.status === 'wiped' ? d.status : 'active',
-      passcodeHash: String(d.passcodeHash || ''),
-      mustSetPasscode: Boolean(d.mustSetPasscode),
       sessionVersion: Number(d.sessionVersion || 1),
       createdBy: String(d.createdBy || ''),
       createdAtMs: toMs(d.createdAt),
@@ -198,45 +240,6 @@ export async function fetchAdminRecord(email: string): Promise<AdminAccountRecor
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
-  }
-}
-
-export async function ensureBootstrappedSuperAdmin(
-  email: string,
-  displayName: string
-): Promise<AdminAccountRecord> {
-  const cleanEmail = email.trim().toLowerCase();
-  const existing = await fetchAdminRecord(cleanEmail);
-  if (existing) return existing;
-
-  const ref = doc(db, 'admins', cleanEmail);
-  try {
-    await setDoc(ref, {
-      email: cleanEmail,
-      displayName: (displayName || 'المشرف العام').slice(0, 120),
-      role: 'super_admin',
-      status: 'active',
-      passcodeHash: '',
-      mustSetPasscode: true,
-      sessionVersion: 1,
-      createdBy: cleanEmail,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return {
-      email: cleanEmail,
-      displayName: displayName || 'المشرف العام',
-      role: 'super_admin',
-      status: 'active',
-      passcodeHash: '',
-      mustSetPasscode: true,
-      sessionVersion: 1,
-      createdBy: cleanEmail,
-      createdAtMs: Date.now(),
-      updatedAtMs: Date.now(),
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `admins/${cleanEmail}`);
   }
 }
 
@@ -322,12 +325,15 @@ export async function claimRootVaultAccount(
   }
 }
 
-export async function logPortalAccess(entry: Omit<AccessLogEntry, 'id' | 'createdAtMs'>): Promise<void> {
+export async function logPortalAccess(
+  entry: Omit<AccessLogEntry, 'id' | 'createdAtMs'>
+): Promise<void> {
   const id = makeDocId('acc');
   const path = `admin_access_logs/${id}`;
   try {
     await setDoc(doc(db, 'admin_access_logs', id), {
-      email: entry.email.slice(0, 160),
+      username: entry.username.slice(0, 160),
+      displayName: entry.displayName.slice(0, 120),
       uid: entry.uid.slice(0, 128),
       portal: entry.portal,
       outcome: entry.outcome,
@@ -335,15 +341,32 @@ export async function logPortalAccess(entry: Omit<AccessLogEntry, 'id' | 'create
       os: entry.os.slice(0, 80),
       browser: entry.browser.slice(0, 80),
       screenResolution: entry.screenResolution.slice(0, 40),
-      timezone: entry.timezone.slice(0, 80),
-      geoStatus: entry.geoStatus,
-      ...(typeof entry.latitude === 'number' ? { latitude: entry.latitude } : {}),
-      ...(typeof entry.longitude === 'number' ? { longitude: entry.longitude } : {}),
-      ...(entry.mapUrl ? { mapUrl: entry.mapUrl.slice(0, 200) } : {}),
       createdAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function purgeAllAccessLogs(actorLabel: string): Promise<number> {
+  try {
+    const snap = await getDocs(query(collection(db, 'admin_access_logs'), limit(200)));
+    if (snap.empty) return 0;
+    const batch = writeBatch(db);
+    for (const d of snap.docs) {
+      batch.delete(doc(db, 'admin_access_logs', d.id));
+    }
+    await batch.commit();
+    await writeAuditLog('root_audit_logs', {
+      actorEmail: actorLabel,
+      actorRole: 'root_admin',
+      action: 'حذف سجلات الدخول القديمة',
+      target: 'admin_access_logs',
+      details: `تم حذف ${snap.docs.length} سجل دخول قديم وتنظيف أي بيانات موقع سابقة.`,
+    });
+    return snap.docs.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'admin_access_logs');
   }
 }
 
@@ -366,63 +389,80 @@ export async function writeAuditLog(
   }
 }
 
-export async function saveConfigWithSnapshot(
-  newConfig: CalculatorSiteConfig,
-  actorEmail: string,
-  actorRole: 'super_admin' | 'root_admin',
-  snapshotLabel: string,
-  auditDetails: string
-): Promise<void> {
-  const configRef = doc(db, 'config', 'calculator');
-  const sanitizedLinks = newConfig.officialLinks.slice(0, 25).map((item, idx) => ({
+function buildConfigPayloadFields(cfg: CalculatorSiteConfig) {
+  const sanitizedLinks = (cfg.officialLinks || []).slice(0, 25).map((item, idx) => ({
     ...item,
+    logoUrl: normalizeBrandLogoUrl(item.logoUrl),
     url: normalizeUrl(item.url),
     order: idx + 1,
   }));
 
-  const payload = {
-    siteName: newConfig.siteName.trim().slice(0, 150) || DEFAULT_CALCULATOR_CONFIG.siteName,
-    subtitle: newConfig.subtitle.trim().slice(0, 250),
-    disclaimerTitle: newConfig.disclaimerTitle.trim().slice(0, 150),
-    disclaimerText: newConfig.disclaimerText.trim().slice(0, 1500),
-    footerText: newConfig.footerText.trim().slice(0, 400),
+  return {
+    siteName: cfg.siteName.trim().slice(0, 150) || DEFAULT_CALCULATOR_CONFIG.siteName,
+    subtitle: cfg.subtitle.trim().slice(0, 250),
+    disclaimerTitle: cfg.disclaimerTitle.trim().slice(0, 150),
+    disclaimerText: cfg.disclaimerText.trim().slice(0, 1500),
+    footerText: cfg.footerText.trim().slice(0, 400),
     sections: {
-      ...newConfig.sections,
-      eligibilityItems: (newConfig.sections.eligibilityItems || []).slice(0, 20),
+      ...cfg.sections,
+      eligibilityItems: (cfg.sections.eligibilityItems || []).slice(0, 20),
     },
     officialLinks: sanitizedLinks,
-    layout: newConfig.layout,
+    layout: cfg.layout,
+  };
+}
+
+export async function saveConfigWithSnapshot(
+  newConfig: CalculatorSiteConfig,
+  actorLabel: string,
+  actorRole: 'super_admin' | 'root_admin',
+  snapshotLabel: string,
+  auditDetails: string,
+  explicitType: SnapshotType = 'post_edit'
+): Promise<void> {
+  const configRef = doc(db, 'config', 'calculator');
+  const nextFields = buildConfigPayloadFields(newConfig);
+
+  const payload = {
+    ...nextFields,
     updatedAt: serverTimestamp(),
-    updatedBy: actorEmail.slice(0, 160),
+    updatedBy: actorLabel.slice(0, 160),
   };
 
   try {
     const existingSnap = await getDoc(configRef);
+    const beforeConfig = existingSnap.exists()
+      ? buildConfigPayloadFields(normalizeConfigShape(existingSnap.data() as Partial<CalculatorSiteConfig>))
+      : buildConfigPayloadFields(DEFAULT_CALCULATOR_CONFIG);
+
+    // Always capture an immutable pre-edit backup snapshot before applying changes
+    const preSnapId = makeDocId('pre');
+    const actorTag = actorRole === 'super_admin' ? 'تعديل السوبر أدمن' : 'تعديل المالك';
+    await setDoc(doc(db, 'config_snapshots', preSnapId), {
+      label: `نسخة ما قبل (${actorTag}): ${snapshotLabel}`.slice(0, 160),
+      snapshotType: 'pre_edit',
+      config: beforeConfig,
+      createdBy: actorLabel.slice(0, 160),
+      createdAt: serverTimestamp(),
+    });
+
     if (existingSnap.exists()) {
       await updateDoc(configRef, payload);
     } else {
       await setDoc(configRef, payload);
     }
 
-    const snapId = makeDocId('cfg');
-    await setDoc(doc(db, 'config_snapshots', snapId), {
+    const postSnapId = makeDocId('cfg');
+    await setDoc(doc(db, 'config_snapshots', postSnapId), {
       label: snapshotLabel.slice(0, 160),
-      config: {
-        siteName: payload.siteName,
-        subtitle: payload.subtitle,
-        disclaimerTitle: payload.disclaimerTitle,
-        disclaimerText: payload.disclaimerText,
-        footerText: payload.footerText,
-        sections: payload.sections,
-        officialLinks: payload.officialLinks,
-        layout: payload.layout,
-      },
-      createdBy: actorEmail.slice(0, 160),
+      snapshotType: explicitType,
+      config: nextFields,
+      createdBy: actorLabel.slice(0, 160),
       createdAt: serverTimestamp(),
     });
 
     await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
-      actorEmail,
+      actorEmail: actorLabel,
       actorRole,
       action: snapshotLabel,
       target: 'config/calculator',
@@ -445,7 +485,7 @@ export async function fetchAnalyticsEventsList(maxItems = 500): Promise<Analytic
         deviceType: data.deviceType || 'desktop',
         universityId: String(data.universityId || 'just'),
         governorate: String(data.governorate || 'غير محدد'),
-        mode: String(data.mode || 'cumulative_and_semester'),
+        mode: String(data.mode || 'semester_only'),
         selectedItems: Array.isArray(data.selectedItems) ? data.selectedItems : [],
         errorReason: data.errorReason,
         createdAtMs: toMs(data.createdAt),
@@ -458,7 +498,7 @@ export async function fetchAnalyticsEventsList(maxItems = 500): Promise<Analytic
 
 export async function backupAnalyticsSnapshot(
   events: AnalyticsRecord[],
-  actorEmail: string,
+  actorLabel: string,
   reason: string,
   label: string
 ): Promise<string> {
@@ -478,7 +518,7 @@ export async function backupAnalyticsSnapshot(
         downloadCount: summary.downloadCount,
       },
       events: sliced,
-      createdBy: actorEmail.slice(0, 160),
+      createdBy: actorLabel.slice(0, 160),
       createdAt: serverTimestamp(),
     });
     return snapId;
@@ -489,13 +529,13 @@ export async function backupAnalyticsSnapshot(
 
 export async function clearAnalyticsBatchWithBackup(
   eventsToClear: AnalyticsRecord[],
-  actorEmail: string,
+  actorLabel: string,
   actorRole: 'super_admin' | 'root_admin'
 ): Promise<number> {
   if (!eventsToClear.length) return 0;
   await backupAnalyticsSnapshot(
     eventsToClear,
-    actorEmail,
+    actorLabel,
     'نسخة احتياطية تلقائية قبل مسح دفعة تحليلات',
     `نسخة تلقائية (${eventsToClear.length} حدث)`
   );
@@ -509,7 +549,7 @@ export async function clearAnalyticsBatchWithBackup(
     await batch.commit();
 
     await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
-      actorEmail,
+      actorEmail: actorLabel,
       actorRole,
       action: 'مسح دفعة تحليلات مع نسخة احتياطية',
       target: 'analytics_events',
@@ -523,7 +563,7 @@ export async function clearAnalyticsBatchWithBackup(
 
 export async function restoreAnalyticsSnapshot(
   snapshot: AnalyticsSnapshotRecord,
-  actorEmail: string
+  actorLabel: string
 ): Promise<number> {
   const items = (snapshot.events || []).slice(0, 200);
   try {
@@ -535,7 +575,7 @@ export async function restoreAnalyticsSnapshot(
         deviceType: ev.deviceType || 'desktop',
         universityId: String(ev.universityId || 'just').slice(0, 64),
         governorate: String(ev.governorate || 'غير محدد').slice(0, 64),
-        mode: String(ev.mode || 'cumulative_and_semester').slice(0, 64),
+        mode: String(ev.mode || 'semester_only').slice(0, 64),
         selectedItems: Array.isArray(ev.selectedItems) ? ev.selectedItems.slice(0, 20) : [],
         ...(ev.errorReason ? { errorReason: String(ev.errorReason).slice(0, 200) } : {}),
         createdAt: serverTimestamp(),
@@ -543,7 +583,7 @@ export async function restoreAnalyticsSnapshot(
     }
     await batch.commit();
     await writeAuditLog('root_audit_logs', {
-      actorEmail,
+      actorEmail: actorLabel,
       actorRole: 'root_admin',
       action: 'استعادة نسخة تحليلات',
       target: `analytics_snapshots/${snapshot.id}`,
@@ -562,12 +602,12 @@ export async function fetchAllAdmins(): Promise<AdminAccountRecord[]> {
     return snap.docs.map((d) => {
       const data = d.data();
       return {
-        email: String(data.email || d.id),
-        displayName: String(data.displayName || d.id),
+        uid: String(data.uid || d.id),
+        username: String(data.username || d.id),
+        authEmail: String(data.authEmail || ''),
+        displayName: String(data.displayName || data.username || d.id),
         role: data.role === 'super_admin' ? 'super_admin' : 'admin',
         status: data.status === 'frozen' || data.status === 'wiped' ? data.status : 'active',
-        passcodeHash: String(data.passcodeHash || ''),
-        mustSetPasscode: Boolean(data.mustSetPasscode),
         sessionVersion: Number(data.sessionVersion || 1),
         createdBy: String(data.createdBy || ''),
         createdAtMs: toMs(data.createdAt),
@@ -579,98 +619,204 @@ export async function fetchAllAdmins(): Promise<AdminAccountRecord[]> {
   }
 }
 
-export async function upsertAdminAccount(
-  targetEmail: string,
-  displayName: string,
-  role: 'admin' | 'super_admin',
-  passcodeHash: string,
-  actorEmail: string,
-  actorRole: 'super_admin' | 'root_admin'
-): Promise<void> {
-  const cleanEmail = targetEmail.trim().toLowerCase();
-  const ref = doc(db, 'admins', cleanEmail);
+export async function createStaffAdminAccount(params: {
+  username: string;
+  displayName: string;
+  role: 'admin' | 'super_admin';
+  password: string;
+  actorLabel: string;
+  actorRole: 'super_admin' | 'root_admin';
+}): Promise<AdminAccountRecord> {
+  const cleanUsername = params.username.trim().toLowerCase();
+  if (!STAFF_USERNAME_PATTERN.test(cleanUsername)) {
+    throw new Error('اسم المستخدم يجب أن يحتوي على أحرف إنجليزية صغيرة أو أرقام أو (._-) بطول 2 إلى 64 خانة.');
+  }
+  if (params.password.trim().length < 6) {
+    throw new Error('كلمة المرور يجب أن تتكون من 6 خانات على الأقل.');
+  }
+
+  const existingLookup = await fetchStaffLookupAuthEmail(cleanUsername);
+  if (existingLookup) {
+    throw new Error('اسم المستخدم هذا مسجل مسبقاً؛ اختر اسم مستخدم آخر أو عدّل الحساب الموجود.');
+  }
+
+  const { uid, authEmail } = await provisionStaffAuthAccount(cleanUsername, params.password.trim());
+  const safeDisplay = (params.displayName.trim() || cleanUsername).slice(0, 120);
+
   try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const prev = snap.data();
-      await updateDoc(ref, {
-        displayName: displayName.trim().slice(0, 120) || cleanEmail,
-        role,
-        status: prev.status || 'active',
-        passcodeHash: passcodeHash || prev.passcodeHash || '',
-        mustSetPasscode: passcodeHash ? false : Boolean(prev.mustSetPasscode),
-        sessionVersion: Number(prev.sessionVersion || 1),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        email: cleanEmail,
-        displayName: displayName.trim().slice(0, 120) || cleanEmail,
-        role,
-        status: 'active',
-        passcodeHash,
-        mustSetPasscode: !passcodeHash,
-        sessionVersion: 1,
-        createdBy: actorEmail.slice(0, 160),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
-      actorEmail,
-      actorRole,
-      action: snap.exists() ? 'تعديل حساب إداري' : 'إنشاء حساب إداري',
-      target: cleanEmail,
-      details: `الرتبة: ${role === 'super_admin' ? 'سوبر أدمن' : 'أدمن'}`,
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'admins', uid), {
+      uid,
+      username: cleanUsername,
+      authEmail,
+      displayName: safeDisplay,
+      role: params.role,
+      status: 'active',
+      sessionVersion: 1,
+      createdBy: params.actorLabel.slice(0, 160),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'staff_lookup', cleanUsername), {
+      authEmail,
+      uid,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    await writeAuditLog(params.actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
+      actorEmail: params.actorLabel,
+      actorRole: params.actorRole,
+      action: 'إنشاء حساب إداري جديد',
+      target: cleanUsername,
+      details: `تم إنشاء حساب ${safeDisplay} (${cleanUsername}) برتبة ${
+        params.role === 'super_admin' ? 'سوبر أدمن' : 'أدمن'
+      }.`,
+    });
+
+    return {
+      uid,
+      username: cleanUsername,
+      authEmail,
+      displayName: safeDisplay,
+      role: params.role,
+      status: 'active',
+      sessionVersion: 1,
+      createdBy: params.actorLabel,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `admins/${cleanEmail}`);
+    handleFirestoreError(err, OperationType.CREATE, `admins/${uid}`);
   }
 }
 
-export async function updateAdminStatusOrSession(
-  targetEmail: string,
-  updates: Partial<Pick<AdminAccountRecord, 'role' | 'status' | 'passcodeHash' | 'mustSetPasscode' | 'sessionVersion'>>,
-  actorEmail: string,
+export async function updateStaffAdminAccount(
+  existingRec: AdminAccountRecord,
+  updates: {
+    username?: string;
+    displayName?: string;
+    role?: 'admin' | 'super_admin';
+    status?: 'active' | 'frozen' | 'wiped';
+    sessionVersion?: number;
+    newPassword?: string;
+  },
+  actorLabel: string,
   actorRole: 'super_admin' | 'root_admin',
   actionLabel: string
 ): Promise<void> {
-  const cleanEmail = targetEmail.trim().toLowerCase();
-  const ref = doc(db, 'admins', cleanEmail);
+  const nextUsername = (updates.username ?? existingRec.username).trim().toLowerCase();
+  if (!STAFF_USERNAME_PATTERN.test(nextUsername)) {
+    throw new Error('اسم المستخدم غير صالح (استخدم أحرف إنجليزية صغيرة أو أرقام أو . _ - فقط).');
+  }
+  const usernameChanged = nextUsername !== existingRec.username.toLowerCase();
+  if (usernameChanged) {
+    const conflict = await fetchStaffLookupAuthEmail(nextUsername);
+    if (conflict && conflict.uid !== existingRec.uid) {
+      throw new Error('اسم المستخدم الجديد مستخدم لحساب آخر.');
+    }
+  }
+
+  const nextDisplay = (updates.displayName ?? existingRec.displayName).trim().slice(0, 120) || nextUsername;
+  const nextRole = updates.role ?? existingRec.role;
+  const nextStatus = updates.status ?? existingRec.status;
+  const nextSessionVersion = updates.sessionVersion ?? existingRec.sessionVersion;
+  const hasNewPassword = Boolean(updates.newPassword && updates.newPassword.trim().length > 0);
+
+  if (hasNewPassword && updates.newPassword!.trim().length < 6) {
+    throw new Error('كلمة المرور الجديدة يجب أن تتكون من 6 خانات على الأقل.');
+  }
+
   try {
-    await updateDoc(ref, {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
+    if (hasNewPassword || !existingRec.authEmail) {
+      const pwd = updates.newPassword?.trim();
+      if (!pwd) {
+        throw new Error('يرجى إدخال كلمة مرور جديدة لإتمام تحديث بيانات الدخول لهذا الحساب.');
+      }
+      const { uid: newUid, authEmail: newAuthEmail } = await provisionStaffAuthAccount(nextUsername, pwd);
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'admins', newUid), {
+        uid: newUid,
+        username: nextUsername,
+        authEmail: newAuthEmail,
+        displayName: nextDisplay,
+        role: nextRole,
+        status: nextStatus,
+        sessionVersion: nextSessionVersion + 1,
+        createdBy: (existingRec.createdBy || actorLabel).slice(0, 160),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (existingRec.uid && existingRec.uid !== newUid) {
+        batch.delete(doc(db, 'admins', existingRec.uid));
+      }
+      if (usernameChanged && STAFF_USERNAME_PATTERN.test(existingRec.username.toLowerCase())) {
+        batch.delete(doc(db, 'staff_lookup', existingRec.username.toLowerCase()));
+      }
+      batch.set(doc(db, 'staff_lookup', nextUsername), {
+        authEmail: newAuthEmail,
+        uid: newUid,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'admins', existingRec.uid), {
+        username: nextUsername,
+        displayName: nextDisplay,
+        role: nextRole,
+        status: nextStatus,
+        sessionVersion: nextSessionVersion,
+        updatedAt: serverTimestamp(),
+      });
+      if (usernameChanged) {
+        if (STAFF_USERNAME_PATTERN.test(existingRec.username.toLowerCase())) {
+          batch.delete(doc(db, 'staff_lookup', existingRec.username.toLowerCase()));
+        }
+        batch.set(doc(db, 'staff_lookup', nextUsername), {
+          authEmail: existingRec.authEmail,
+          uid: existingRec.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
     await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
-      actorEmail,
+      actorEmail: actorLabel,
       actorRole,
       action: actionLabel,
-      target: cleanEmail,
-      details: JSON.stringify(updates).slice(0, 900),
+      target: nextUsername,
+      details: `تحديث الحساب (${nextDisplay} • ${nextUsername})${hasNewPassword ? ' مع تغيير كلمة المرور' : ''}.`,
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `admins/${cleanEmail}`);
+    handleFirestoreError(err, OperationType.WRITE, `admins/${existingRec.uid}`);
   }
 }
 
-export async function deleteAdminAccount(
-  targetEmail: string,
-  actorEmail: string,
+export async function deleteStaffAdminAccount(
+  adm: AdminAccountRecord,
+  actorLabel: string,
   actorRole: 'super_admin' | 'root_admin'
 ): Promise<void> {
-  const cleanEmail = targetEmail.trim().toLowerCase();
   try {
-    await deleteDoc(doc(db, 'admins', cleanEmail));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'admins', adm.uid));
+    const cleanUser = adm.username.trim().toLowerCase();
+    if (STAFF_USERNAME_PATTERN.test(cleanUser)) {
+      batch.delete(doc(db, 'staff_lookup', cleanUser));
+    }
+    await batch.commit();
+
     await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
-      actorEmail,
+      actorEmail: actorLabel,
       actorRole,
       action: 'حذف حساب إداري',
-      target: cleanEmail,
-      details: `تم حذف الحساب ${cleanEmail} نهائياً.`,
+      target: adm.username,
+      details: `تم حذف الحساب (${adm.displayName} • ${adm.username}) نهائياً.`,
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `admins/${cleanEmail}`);
+    handleFirestoreError(err, OperationType.DELETE, `admins/${adm.uid}`);
   }
 }
 
@@ -705,7 +851,7 @@ export async function resetRootBootstrap(uid: string, actorLabel: string): Promi
 
 export async function saveEmergencyState(
   state: Partial<Omit<EmergencyState, 'updatedAtMs'>>,
-  actorEmail: string,
+  actorLabel: string,
   actionLabel: string
 ): Promise<void> {
   const ref = doc(db, 'system_meta', 'emergency_state');
@@ -716,11 +862,11 @@ export async function saveEmergencyState(
       maintenanceMessage: (state.maintenanceMessage ?? current.maintenanceMessage).slice(0, 500),
       adminsFrozen: state.adminsFrozen ?? current.adminsFrozen,
       globalSessionCutoff: state.globalSessionCutoff ?? current.globalSessionCutoff,
-      updatedBy: actorEmail.slice(0, 160),
+      updatedBy: actorLabel.slice(0, 160),
       updatedAt: serverTimestamp(),
     });
     await writeAuditLog('root_audit_logs', {
-      actorEmail,
+      actorEmail: actorLabel,
       actorRole: 'root_admin',
       action: actionLabel,
       target: 'system_meta/emergency_state',
@@ -763,7 +909,8 @@ export async function fetchAccessLogs(maxItems = 80): Promise<AccessLogEntry[]> 
       const data = d.data();
       return {
         id: d.id,
-        email: String(data.email || ''),
+        username: String(data.username || data.email || '—'),
+        displayName: String(data.displayName || data.username || data.email || '—'),
         uid: String(data.uid || ''),
         portal: data.portal === 'root_vault' ? 'root_vault' : 'sys_ctrl',
         outcome: data.outcome || 'granted_admin',
@@ -771,11 +918,6 @@ export async function fetchAccessLogs(maxItems = 80): Promise<AccessLogEntry[]> 
         os: String(data.os || ''),
         browser: String(data.browser || ''),
         screenResolution: String(data.screenResolution || ''),
-        timezone: String(data.timezone || ''),
-        geoStatus: data.geoStatus || 'skipped',
-        latitude: typeof data.latitude === 'number' ? data.latitude : undefined,
-        longitude: typeof data.longitude === 'number' ? data.longitude : undefined,
-        mapUrl: data.mapUrl ? String(data.mapUrl) : undefined,
         createdAtMs: toMs(data.createdAt),
       };
     });
@@ -784,16 +926,24 @@ export async function fetchAccessLogs(maxItems = 80): Promise<AccessLogEntry[]> 
   }
 }
 
-export async function fetchConfigSnapshots(maxItems = 40): Promise<ConfigSnapshotRecord[]> {
+export async function fetchConfigSnapshots(maxItems = 60): Promise<ConfigSnapshotRecord[]> {
   try {
     const q = query(collection(db, 'config_snapshots'), orderBy('createdAt', 'desc'), limit(maxItems));
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data();
+      const rawType = data.snapshotType;
+      const snapshotType: SnapshotType =
+        rawType === 'pre_edit' || rawType === 'post_edit' || rawType === 'restore' || rawType === 'manual'
+          ? rawType
+          : String(data.label || '').includes('ما قبل')
+          ? 'pre_edit'
+          : 'post_edit';
       return {
         id: d.id,
         label: String(data.label || 'نسخة محفوظة'),
-        config: data.config as CalculatorSiteConfig,
+        snapshotType,
+        config: normalizeConfigShape((data.config || {}) as Partial<CalculatorSiteConfig>),
         createdBy: String(data.createdBy || ''),
         createdAtMs: toMs(data.createdAt),
       };

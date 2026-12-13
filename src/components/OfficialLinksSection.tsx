@@ -29,23 +29,24 @@ export function OfficialLinksSection({ title, links }: OfficialLinksSectionProps
   if (!sorted.length) return null;
 
   return (
-    <section className="eng-card-lg p-4 sm:p-6 no-print">
-      <div className="mb-4">
-        <h2 className="text-base sm:text-lg font-bold text-[#5E000B]">{title}</h2>
+    <section className="eng-card-lg overflow-hidden no-print">
+      <div className="eng-section-bar px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-white flex items-center justify-between gap-2">
+        <h2 className="text-sm sm:text-lg font-bold text-white">{title}</h2>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      <div className="p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
         {sorted.map((item) => {
           const safeUrl = /^https?:\/\//i.test(item.url) ? item.url : `https://${item.url}`;
+
           return (
             <a
               key={item.id}
               href={safeUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex items-center gap-3.5 rounded-xl border border-[rgba(94,0,11,0.14)] bg-white p-3.5 transition-all duration-200 hover:border-[#FFA800] hover:bg-[#FFF9EF]"
+              className="group flex items-center gap-3 rounded-xl border border-[rgba(94,0,11,0.18)] bg-gradient-to-l from-[#FFFDF9] to-[#FBF1EE] p-3 sm:p-3.5 transition-all duration-200 hover:border-[#960112] hover:bg-[#FFF5EC] hover:shadow-sm"
             >
-              <div className="h-12 w-12 shrink-0 rounded-xl border border-[rgba(94,0,11,0.12)] bg-[#FFF9EF] flex items-center justify-center overflow-hidden p-1.5">
+              <div className="h-11 w-11 sm:h-12 sm:w-12 shrink-0 rounded-xl border border-[rgba(94,0,11,0.16)] bg-white flex items-center justify-center overflow-hidden p-1.5">
                 {item.logoUrl ? (
                   <img
                     src={item.logoUrl}
@@ -59,11 +60,11 @@ export function OfficialLinksSection({ title, links }: OfficialLinksSectionProps
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-[#5E000B] group-hover:text-[#960112] truncate">
+                <div className="text-xs sm:text-sm font-bold text-[#5E000B] group-hover:text-[#960112] truncate">
                   {item.title}
                 </div>
                 {item.description && (
-                  <p className="mt-0.5 text-xs text-[#5C3A3E] line-clamp-2 leading-relaxed">
+                  <p className="mt-0.5 text-[11px] sm:text-xs text-[#5C3A3E] line-clamp-2 leading-relaxed">
                     {item.description}
                   </p>
                 )}

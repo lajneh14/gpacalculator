@@ -6,12 +6,12 @@
   --color-gold: #FFA800;
   --color-gold-soft: #FFF1D6;
   --color-cream: #FFF9EF;
-  --color-surface: rgba(255, 255, 255, 0.95);
-  --color-surface-sub: #FDF5E6;
+  --color-surface: rgba(255, 255, 255, 0.96);
+  --color-surface-sub: #FDF3EA;
   --color-text: #23080B;
   --color-text-muted: #5C3A3E;
-  --color-border: rgba(94, 0, 11, 0.14);
-  --color-border-active: rgba(94, 0, 11, 0.28);
+  --color-border: rgba(94, 0, 11, 0.22);
+  --color-border-active: rgba(94, 0, 11, 0.38);
   --color-error-text: #B40014;
   --color-error-bg: #FFF0F1;
   --color-success-text: #174E2B;
@@ -22,7 +22,7 @@
 html {
   direction: rtl;
   font-family: 'Cairo', '29LT Bukra', Tahoma, Arial, sans-serif;
-  background-color: var(--color-cream);
+  background-color: #F6E4E6;
   color: var(--color-text);
   scroll-behavior: smooth;
 }
@@ -30,7 +30,7 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: var(--color-cream);
+  background: linear-gradient(180deg, #F5DFE2 0%, #FFF9EF 38%, #F7E6E3 100%);
   color: var(--color-text);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -46,12 +46,12 @@ body {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 16px;
-  box-shadow: 0 2px 14px rgba(94, 0, 11, 0.05);
+  box-shadow: 0 6px 22px rgba(94, 0, 11, 0.08);
 }
 
 .eng-card-md {
   background: var(--color-surface-sub);
-  border: 1px solid var(--color-border);
+  border: 1px solid rgba(94, 0, 11, 0.16);
   border-radius: 12px;
 }
 
@@ -59,12 +59,22 @@ body {
   border-radius: 8px;
 }
 
-/* Header gradient + gold shimmer */
+/* Header, Section Bars & Footer */
 .eng-header {
-  background: linear-gradient(135deg, #5E000B 0%, #960112 65%, #75010E 100%);
+  background: linear-gradient(135deg, #4D0009 0%, #860110 58%, #5E000B 100%);
   border-bottom: 3px solid #FFA800;
   position: relative;
   overflow: hidden;
+}
+
+.eng-section-bar {
+  background: linear-gradient(135deg, #5E000B 0%, #960112 68%, #73010D 100%);
+  border-bottom: 2px solid #FFA800;
+}
+
+.eng-footer {
+  background: linear-gradient(135deg, #4D0009 0%, #7C010F 55%, #5E000B 100%);
+  border-top: 3px solid #FFA800;
 }
 
 .eng-header-shimmer::after {

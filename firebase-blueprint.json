@@ -51,33 +51,45 @@
     },
     "ConfigSnapshot": {
       "title": "ConfigSnapshot",
-      "description": "Immutable automatic backup snapshot of CalculatorConfig created on every change.",
+      "description": "Immutable automatic pre-edit and post-edit backup snapshot of CalculatorConfig.",
       "type": "object",
       "properties": {
         "label": { "type": "string", "maxLength": 160 },
+        "snapshotType": { "type": "string", "enum": ["pre_edit", "post_edit", "restore", "manual"] },
         "config": { "type": "object" },
         "createdBy": { "type": "string", "maxLength": 160 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["label", "config", "createdBy", "createdAt"]
     },
-    "AdminUser": {
-      "title": "AdminUser",
-      "description": "Admin and Super Admin role and status record keyed by verified lowercase email.",
+    "StaffLookup": {
+      "title": "StaffLookup",
+      "description": "Username-to-internal-auth-email routing entry for non-Google admin sign-in (get-only, no list).",
       "type": "object",
       "properties": {
-        "email": { "type": "string", "maxLength": 160 },
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authEmail", "uid", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Admin and Super Admin role and status record keyed by Firebase Auth UID (username/password auth only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "authEmail": { "type": "string", "maxLength": 160 },
         "displayName": { "type": "string", "maxLength": 120 },
         "role": { "type": "string", "enum": ["admin", "super_admin"] },
         "status": { "type": "string", "enum": ["active", "frozen", "wiped"] },
-        "passcodeHash": { "type": "string", "maxLength": 128 },
-        "mustSetPasscode": { "type": "boolean" },
         "sessionVersion": { "type": "number" },
         "createdBy": { "type": "string", "maxLength": 160 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["email", "displayName", "role", "status", "passcodeHash", "mustSetPasscode", "sessionVersion", "createdBy", "createdAt", "updatedAt"]
+      "required": ["uid", "username", "authEmail", "displayName", "role", "status", "sessionVersion", "createdBy", "createdAt", "updatedAt"]
     },
     "RootAdminUser": {
       "title": "RootAdminUser",
@@ -113,10 +125,11 @@
     },
     "AccessLog": {
       "title": "AccessLog",
-      "description": "Immutable security verification gate entry capturing device telemetry and geolocation status.",
+      "description": "Admin and root sign-in access log capturing signed-in identity and device info without geolocation.",
       "type": "object",
       "properties": {
-        "email": { "type": "string", "maxLength": 160 },
+        "username": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
         "uid": { "type": "string", "maxLength": 128 },
         "portal": { "type": "string", "enum": ["sys_ctrl", "root_vault"] },
         "outcome": { "type": "string", "enum": ["granted_admin", "granted_super", "granted_root", "denied_unauthorized", "frozen_blocked"] },
@@ -124,14 +137,9 @@
         "os": { "type": "string", "maxLength": 80 },
         "browser": { "type": "string", "maxLength": 80 },
         "screenResolution": { "type": "string", "maxLength": 40 },
-        "timezone": { "type": "string", "maxLength": 80 },
-        "geoStatus": { "type": "string", "enum": ["granted", "denied", "unavailable", "skipped"] },
-        "latitude": { "type": "number" },
-        "longitude": { "type": "number" },
-        "mapUrl": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["email", "uid", "portal", "outcome", "deviceType", "os", "browser", "screenResolution", "timezone", "geoStatus", "createdAt"]
+      "required": ["username", "displayName", "uid", "portal", "outcome", "deviceType", "os", "browser", "screenResolution", "createdAt"]
     },
     "SystemMeta": {
       "title": "SystemMeta",
@@ -143,7 +151,6 @@
         "adminsFrozen": { "type": "boolean" },
         "globalSessionCutoff": { "type": "number" },
         "initialized": { "type": "boolean" },
-        "ownerEmail": { "type": "string", "maxLength": 160 },
         "updatedBy": { "type": "string", "maxLength": 160 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -161,15 +168,19 @@
     },
     "/analytics_snapshots/{snapshotId}": {
       "schema": { "$ref": "#/entities/AnalyticsSnapshot" },
-      "description": "Backup snapshots of analytics events readable/restorable by root_admin only."
+      "description": "Backup snapshots of analytics events readable/restorable by root_admin."
     },
     "/config_snapshots/{snapshotId}": {
       "schema": { "$ref": "#/entities/ConfigSnapshot" },
-      "description": "Immutable configuration snapshots created on every edit."
+      "description": "Immutable pre-edit and post-edit configuration snapshots."
+    },
+    "/staff_lookup/{username}": {
+      "schema": { "$ref": "#/entities/StaffLookup" },
+      "description": "Username routing lookup for staff password authentication."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Admin and Super Admin accounts keyed by email."
+      "description": "Admin and Super Admin accounts keyed by Firebase Auth UID."
     },
     "/root_admins_v2/{rootId}": {
       "schema": { "$ref": "#/entities/RootAdminUser" },
@@ -181,7 +192,7 @@
     },
     "/admin_access_logs/{logId}": {
       "schema": { "$ref": "#/entities/AccessLog" },
-      "description": "Immutable security gate login and device/geolocation logs."
+      "description": "Sign-in logs recording admin username and device type without geolocation."
     },
     "/root_audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

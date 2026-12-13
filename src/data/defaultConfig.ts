@@ -45,9 +45,27 @@ export interface CalculatorSiteConfig {
 }
 
 export const BRAND_LOGOS = {
-  engineering: '/assets/aistudio/WhatsApp_Image_2026-11-29_at_2.31.36_AM__1__1bda1157.jpeg',
-  tasharak: '/assets/aistudio/tasharak-logo-color_cf60f4ac.webp',
+  engineering: '/assets/engineering-logo.png',
+  tasharak: '/assets/tasharak-logo.png',
 };
+
+export function normalizeBrandLogoUrl(url?: string): string {
+  if (!url) return '';
+  if (
+    url.includes('tasharak-logo-color') ||
+    url.includes('WhatsApp_Image_2026-12-14') ||
+    url.includes('tasharak-logo')
+  ) {
+    return BRAND_LOGOS.tasharak;
+  }
+  if (
+    url.includes('1bda1157') ||
+    url.includes('engineering-logo')
+  ) {
+    return BRAND_LOGOS.engineering;
+  }
+  return url;
+}
 
 export const DEFAULT_CALCULATOR_CONFIG: CalculatorSiteConfig = {
   siteName: 'حاسبة المعدل الجامعي الشاملة',
