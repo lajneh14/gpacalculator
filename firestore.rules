@@ -1,28 +1,21 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Global Safety Net
+    // 1. Global Safety Net
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Connection check doc
-    match /test/connection {
-      allow get: if true;
-    }
-
-    // --- Core Helpers ---
+    // 2. Shared Hardened Primitives
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isValidUsernameKey(u) {
-      return u is string && u.size() >= 2 && u.size() <= 64 && u.matches('^[a-z0-9._\\-]+$');
-    }
-
-    function isValidAdminDocId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9._%+\\-@]+$');
+    function isValidUsernameKey(username) {
+      return username is string
+        && username.size() >= 3
+        && username.size() <= 64
+        && username.matches('^[a-z0-9._\\-]+$');
     }
 
     function incoming() {
@@ -37,377 +30,754 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isRootAuthUser() {
+    function isAuthenticatedStaffAccount() {
       return isSignedIn()
         && request.auth.token.email is string
-        && request.auth.token.email.matches('^[a-zA-Z0-9._\\-]+@root\\.engvault$');
-    }
-
-    function isStaffAuthUser() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && request.auth.token.email.matches('^[a-zA-Z0-9._\\-]+@staff\\.engvault$');
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
     function isRootAdmin() {
-      return isRootAuthUser()
-        && exists(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid))
-        && get(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid)).data.status == 'active';
+      return isAuthenticatedStaffAccount()
+        && exists(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid));
     }
 
-    function adminsNotFrozen() {
+    function isEmergencySessionValid() {
       return !exists(/databases/$(database)/documents/system_meta/emergency_state)
-        || get(/databases/$(database)/documents/system_meta/emergency_state).data.adminsFrozen != true;
+        || (
+          get(/databases/$(database)/documents/system_meta/emergency_state).data.freezeSuperAdmins != true
+          && (
+            !('sessionsInvalidatedAt' in get(/databases/$(database)/documents/system_meta/emergency_state).data)
+            || !(get(/databases/$(database)/documents/system_meta/emergency_state).data.sessionsInvalidatedAt is timestamp)
+            || (
+              request.auth.token.auth_time is number
+              && (request.auth.token.auth_time * 1000) >= get(/databases/$(database)/documents/system_meta/emergency_state).data.sessionsInvalidatedAt.toMillis()
+            )
+          )
+        );
+    }
+
+    function isStaffRecordActive(adm) {
+      return adm.get('passwordWiped', false) != true
+        && (
+          !('lastSessionRevokedAt' in adm)
+          || !(adm.lastSessionRevokedAt is timestamp)
+          || (request.auth.token.auth_time is number && (request.auth.token.auth_time * 1000) >= adm.lastSessionRevokedAt.toMillis())
+        );
+    }
+
+    function isStaffFullyUnlocked(adm) {
+      return isStaffRecordActive(adm)
+        && adm.get('mustChangePassword', false) != true;
+    }
+
+    function isStaffAdminDoc() {
+      return isAuthenticatedStaffAccount()
+        && isEmergencySessionValid()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && isStaffFullyUnlocked(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data);
     }
 
     function isSuperAdmin() {
-      return isStaffAuthUser()
-        && adminsNotFrozen()
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active';
+      return isRootAdmin()
+        || (
+          isStaffAdminDoc()
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+        );
     }
 
-    function isRegularAdmin() {
-      return isStaffAuthUser()
-        && adminsNotFrozen()
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active';
+    function isAdmin() {
+      return isRootAdmin() || isStaffAdminDoc();
     }
 
-    function isAnyActiveAdmin() {
-      return isRootAdmin() || isSuperAdmin() || isRegularAdmin();
+    function isValidContactEmailValue(val) {
+      return val is string
+        && val.size() <= 200
+        && (val == '' || val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$'));
     }
 
-    // --- Validation Blueprints ---
-    function isValidConfig(data) {
-      return data.keys().hasAll([
-          'siteName', 'subtitle', 'disclaimerTitle', 'disclaimerText',
-          'footerText', 'sections', 'officialLinks', 'layout', 'updatedAt', 'updatedBy'
+    // 3. Entity Validation Blueprints
+    function isValidConfigPayloadMap(data) {
+      return data is map
+        && data.keys().hasAll([
+          'meta',
+          'foreignIncompleteMessage',
+          'regions',
+          'institutions',
+          'scoring',
+          'eligibilityConditions'
         ])
         && data.keys().hasOnly([
-          'siteName', 'subtitle', 'disclaimerTitle', 'disclaimerText',
-          'footerText', 'sections', 'officialLinks', 'layout', 'updatedAt', 'updatedBy'
+          'meta',
+          'foreignGeoPoints',
+          'foreignIncompleteMessage',
+          'regions',
+          'institutions',
+          'scoring',
+          'eligibilityConditions',
+          'socialLinks',
+          'layout'
         ])
-        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 150
-        && data.subtitle is string && data.subtitle.size() <= 250
-        && data.disclaimerTitle is string && data.disclaimerTitle.size() <= 150
-        && data.disclaimerText is string && data.disclaimerText.size() <= 1500
-        && data.footerText is string && data.footerText.size() <= 400
-        && data.sections is map
-        && data.officialLinks is list && data.officialLinks.size() <= 25
-        && data.layout is map
-        && data.updatedBy is string && data.updatedBy.size() <= 160
+        && data.meta is map
+        && (!('calculatorLinkUrl' in data.meta) || data.meta.calculatorLinkUrl == '' || (data.meta.calculatorLinkUrl is string && data.meta.calculatorLinkUrl.size() <= 400 && data.meta.calculatorLinkUrl.matches('^https?://.*')))
+        && (!('contactEmail' in data.meta) || isValidContactEmailValue(data.meta.contactEmail))
+        && (!('foreignGeoPoints' in data) || data.foreignGeoPoints == null || data.foreignGeoPoints is number)
+        && data.foreignIncompleteMessage is string
+        && data.foreignIncompleteMessage.size() <= 300
+        && data.regions is list
+        && data.regions.size() >= 1
+        && data.regions.size() <= 10
+        && data.regions[0] is map
+        && data.institutions is list
+        && data.institutions.size() >= 1
+        && data.institutions.size() <= 100
+        && data.institutions[0] is map
+        && data.scoring is map
+        && data.eligibilityConditions is list
+        && data.eligibilityConditions.size() <= 40
+        && (data.eligibilityConditions.size() == 0 || data.eligibilityConditions[0] is string)
+        && (!('socialLinks' in data) || (data.socialLinks is list && data.socialLinks.size() <= 20 && (data.socialLinks.size() == 0 || data.socialLinks[0] is map)))
+        && (!('layout' in data) || data.layout is map);
+    }
+
+    function isValidCalculatorConfig(data) {
+      return data.keys().hasAll([
+          'meta',
+          'foreignIncompleteMessage',
+          'regions',
+          'institutions',
+          'scoring',
+          'eligibilityConditions',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'meta',
+          'foreignGeoPoints',
+          'foreignIncompleteMessage',
+          'regions',
+          'institutions',
+          'scoring',
+          'eligibilityConditions',
+          'socialLinks',
+          'layout',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.meta is map
+        && (!('calculatorLinkUrl' in data.meta) || data.meta.calculatorLinkUrl == '' || (data.meta.calculatorLinkUrl is string && data.meta.calculatorLinkUrl.size() <= 400 && data.meta.calculatorLinkUrl.matches('^https?://.*')))
+        && (!('contactEmail' in data.meta) || isValidContactEmailValue(data.meta.contactEmail))
+        && (!('foreignGeoPoints' in data) || data.foreignGeoPoints == null || data.foreignGeoPoints is number)
+        && data.foreignIncompleteMessage is string
+        && data.foreignIncompleteMessage.size() <= 300
+        && data.regions is list
+        && data.regions.size() >= 1
+        && data.regions.size() <= 10
+        && data.regions[0] is map
+        && data.institutions is list
+        && data.institutions.size() >= 1
+        && data.institutions.size() <= 100
+        && data.institutions[0] is map
+        && data.scoring is map
+        && data.eligibilityConditions is list
+        && data.eligibilityConditions.size() <= 40
+        && (data.eligibilityConditions.size() == 0 || data.eligibilityConditions[0] is string)
+        && (!('socialLinks' in data) || (data.socialLinks is list && data.socialLinks.size() <= 20 && (data.socialLinks.size() == 0 || data.socialLinks[0] is map)))
+        && (!('layout' in data) || data.layout is map)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
         && data.updatedAt == request.time;
     }
 
     function isValidAnalyticsEvent(data) {
-      return data.keys().hasAll([
-          'eventType', 'deviceType', 'universityId', 'governorate', 'mode', 'selectedItems', 'createdAt'
-        ])
+      return data.keys().hasAll(['eventType', 'device', 'visitorKey', 'createdAt'])
         && data.keys().hasOnly([
-          'eventType', 'deviceType', 'universityId', 'governorate', 'mode', 'selectedItems', 'errorReason', 'createdAt'
+          'eventType',
+          'device',
+          'visitorKey',
+          'certificateType',
+          'institutionType',
+          'institutionName',
+          'branchName',
+          'studentStatus',
+          'majorType',
+          'district',
+          'governorate',
+          'region',
+          'siblingsCount',
+          'hasAid',
+          'humanitarianLabel',
+          'gpa',
+          'totalScore',
+          'baseScore',
+          'isGeoMissing',
+          'createdAt'
         ])
-        && data.eventType in ['visit', 'calc_success', 'calc_error', 'print', 'download_html']
-        && data.deviceType in ['mobile', 'tablet', 'desktop']
-        && data.universityId is string && data.universityId.size() <= 64
-        && data.governorate is string && data.governorate.size() <= 64
-        && data.mode is string && data.mode.size() <= 64
-        && data.selectedItems is list && data.selectedItems.size() <= 20
-        && (data.selectedItems.size() == 0 || data.selectedItems[0] is string)
-        && (!('errorReason' in data) || (data.errorReason is string && data.errorReason.size() <= 200))
-        && data.createdAt == request.time;
-    }
-
-    function isValidAnalyticsSnapshot(data) {
-      return data.keys().hasAll(['label', 'reason', 'eventCount', 'summary', 'events', 'createdBy', 'createdAt'])
-        && data.keys().hasOnly(['label', 'reason', 'eventCount', 'summary', 'events', 'createdBy', 'createdAt'])
-        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
-        && data.reason is string && data.reason.size() <= 200
-        && data.eventCount is number && data.eventCount >= 0
-        && data.summary is map
-        && data.events is list && data.events.size() <= 500
-        && data.createdBy is string && data.createdBy.size() <= 160
-        && data.createdAt == request.time;
-    }
-
-    function isValidConfigSnapshot(data) {
-      return data.keys().hasAll(['label', 'config', 'createdBy', 'createdAt'])
-        && data.keys().hasOnly(['label', 'snapshotType', 'config', 'createdBy', 'createdAt'])
-        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
-        && (!('snapshotType' in data) || data.snapshotType in ['pre_edit', 'post_edit', 'restore', 'manual'])
-        && data.config is map
-        && data.createdBy is string && data.createdBy.size() <= 160
-        && data.createdAt == request.time;
-    }
-
-    function isValidStaffLookup(data) {
-      return data.keys().hasAll(['authEmail', 'uid', 'updatedAt'])
-        && data.keys().hasOnly(['authEmail', 'uid', 'updatedAt'])
-        && data.authEmail is string && data.authEmail.size() >= 15 && data.authEmail.size() <= 160
-        && data.authEmail.matches('^[a-zA-Z0-9._\\-]+@staff\\.engvault$')
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
-        && data.updatedAt == request.time;
+        && data.eventType in ['visit', 'calc_start', 'calc_success', 'calc_error', 'print', 'download', 'reset', 'eligibility']
+        && data.device in ['mobile', 'desktop']
+        && data.visitorKey is string
+        && data.visitorKey.size() >= 8
+        && data.visitorKey.size() <= 64
+        && data.visitorKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('certificateType' in data) || data.certificateType in ['jordanian', 'non_jordanian'])
+        && (!('institutionType' in data) || data.institutionType in ['university', 'college'])
+        && (!('institutionName' in data) || (data.institutionName is string && data.institutionName.size() <= 200))
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 200))
+        && (!('studentStatus' in data) || data.studentStatus in ['freshman', 'continuing'])
+        && (!('majorType' in data) || data.majorType in ['medicine_dentistry', 'other', 'none'])
+        && (!('district' in data) || (data.district is string && data.district.size() <= 100))
+        && (!('governorate' in data) || (data.governorate is string && data.governorate.size() <= 100))
+        && (!('region' in data) || (data.region is string && data.region.size() <= 100))
+        && (!('siblingsCount' in data) || data.siblingsCount in ['none', '1', '2', '3plus'])
+        && (!('hasAid' in data) || data.hasAid in ['yes', 'no'])
+        && (!('humanitarianLabel' in data) || (data.humanitarianLabel is string && data.humanitarianLabel.size() <= 200))
+        && (!('gpa' in data) || data.gpa is number)
+        && (!('totalScore' in data) || data.totalScore is number)
+        && (!('baseScore' in data) || data.baseScore is number)
+        && (!('isGeoMissing' in data) || data.isGeoMissing is bool)
+        && data.createdAt is timestamp;
     }
 
     function isValidAdminUser(data) {
-      return data.keys().hasAll([
-          'uid', 'username', 'authEmail', 'displayName', 'role', 'status',
-          'sessionVersion', 'createdBy', 'createdAt', 'updatedAt'
-        ])
+      return data.keys().hasAll(['uid', 'username', 'email', 'role', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'username', 'authEmail', 'displayName', 'role', 'status',
-          'sessionVersion', 'createdBy', 'createdAt', 'updatedAt'
+          'uid',
+          'username',
+          'email',
+          'role',
+          'createdAt',
+          'updatedAt',
+          'passwordWiped',
+          'mustChangePassword',
+          'passwordWipedAt',
+          'lastSessionRevokedAt'
         ])
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
-        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
-        && data.username.matches('^[a-z0-9._\\-]+$')
-        && data.authEmail is string && data.authEmail.size() >= 15 && data.authEmail.size() <= 160
-        && data.authEmail.matches('^[a-zA-Z0-9._\\-]+@staff\\.engvault$')
-        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidId(data.uid)
+        && data.username is string
+        && data.username.size() >= 3
+        && data.username.size() <= 64
+        && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 200
         && data.role in ['admin', 'super_admin']
-        && data.status in ['active', 'frozen', 'wiped']
-        && data.sessionVersion is number && data.sessionVersion >= 1
-        && data.createdBy is string && data.createdBy.size() <= 160
-        && data.updatedAt == request.time;
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && (!('passwordWiped' in data) || data.passwordWiped is bool)
+        && (!('mustChangePassword' in data) || data.mustChangePassword is bool)
+        && (!('passwordWipedAt' in data) || data.passwordWipedAt is timestamp)
+        && (!('lastSessionRevokedAt' in data) || data.lastSessionRevokedAt is timestamp);
     }
 
     function isValidRootAdminUser(data) {
-      return data.keys().hasAll([
-          'uid', 'username', 'email', 'displayName', 'status', 'passcodeHash',
-          'mustSetPasscode', 'sessionVersion', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'uid', 'username', 'email', 'displayName', 'status', 'passcodeHash',
-          'mustSetPasscode', 'sessionVersion', 'createdAt', 'updatedAt'
-        ])
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
-        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
-        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
-        && data.displayName is string && data.displayName.size() <= 120
-        && data.status == 'active'
-        && data.passcodeHash is string && data.passcodeHash.size() <= 128
-        && data.mustSetPasscode is bool
-        && data.sessionVersion is number && data.sessionVersion >= 1
-        && data.updatedAt == request.time;
-    }
-
-    function isValidAuditLog(data) {
-      return data.keys().hasAll(['actorEmail', 'actorRole', 'action', 'target', 'details', 'createdAt'])
-        && data.keys().hasOnly(['actorEmail', 'actorRole', 'action', 'target', 'details', 'createdAt'])
-        && data.actorEmail is string && data.actorEmail.size() <= 160
-        && data.actorRole in ['admin', 'super_admin', 'root_admin']
-        && data.action is string && data.action.size() <= 120
-        && data.target is string && data.target.size() <= 160
-        && data.details is string && data.details.size() <= 1000
+      return data.keys().hasAll(['uid', 'username', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'email', 'role', 'createdAt'])
+        && isValidId(data.uid)
+        && data.username is string
+        && data.username.size() >= 3
+        && data.username.size() <= 64
+        && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 200
+        && data.role == 'root_admin'
         && data.createdAt == request.time;
     }
 
-    function isValidAccessLog(data) {
-      return data.keys().hasAll([
-          'username', 'displayName', 'uid', 'portal', 'outcome',
-          'deviceType', 'os', 'browser', 'screenResolution', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'username', 'displayName', 'uid', 'portal', 'outcome',
-          'deviceType', 'os', 'browser', 'screenResolution', 'createdAt'
-        ])
-        && data.username is string && data.username.size() <= 160
-        && data.displayName is string && data.displayName.size() <= 120
-        && data.uid is string && data.uid.size() <= 128
-        && data.portal in ['sys_ctrl', 'root_vault']
-        && data.outcome in ['granted_admin', 'granted_super', 'granted_root', 'denied_unauthorized', 'frozen_blocked']
-        && data.deviceType is string && data.deviceType.size() <= 40
-        && data.os is string && data.os.size() <= 80
-        && data.browser is string && data.browser.size() <= 80
-        && data.screenResolution is string && data.screenResolution.size() <= 40
+    function isValidBootstrapDoc(data) {
+      return data.keys().hasAll(['initialized', 'superAdminUid', 'createdAt'])
+        && data.keys().hasOnly(['initialized', 'superAdminUid', 'createdAt'])
+        && data.initialized == true
+        && isValidId(data.superAdminUid)
         && data.createdAt == request.time;
     }
 
-    function isValidSystemMeta(data) {
-      return data.keys().hasAll(['updatedBy', 'updatedAt'])
-        && data.keys().hasOnly([
-          'maintenanceMode', 'maintenanceMessage', 'adminsFrozen',
-          'globalSessionCutoff', 'initialized', 'updatedBy', 'updatedAt'
-        ])
-        && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
-        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500))
-        && (!('adminsFrozen' in data) || data.adminsFrozen is bool)
-        && (!('globalSessionCutoff' in data) || data.globalSessionCutoff is number)
-        && (!('initialized' in data) || data.initialized is bool)
-        && data.updatedBy is string && data.updatedBy.size() <= 160
+    function isValidRootBootstrapDoc(data) {
+      return data.keys().hasAll(['initialized', 'rootUid', 'createdAt'])
+        && data.keys().hasOnly(['initialized', 'rootUid', 'createdAt'])
+        && data.initialized == true
+        && isValidId(data.rootUid)
+        && data.createdAt == request.time;
+    }
+
+    function isValidEmergencyState(data) {
+      return data.keys().hasAll(['freezeSuperAdmins', 'siteMaintenanceMode', 'maintenanceMessage', 'updatedAt'])
+        && data.keys().hasOnly(['freezeSuperAdmins', 'siteMaintenanceMode', 'maintenanceMessage', 'sessionsInvalidatedAt', 'updatedAt'])
+        && data.freezeSuperAdmins is bool
+        && data.siteMaintenanceMode is bool
+        && data.maintenanceMessage is string
+        && data.maintenanceMessage.size() <= 400
+        && (!('sessionsInvalidatedAt' in data) || data.sessionsInvalidatedAt is timestamp)
         && data.updatedAt == request.time;
     }
 
-    // --- Collection Rules ---
+    function isValidAuditLog(data, docId) {
+      return data.keys().hasAll([
+          'logId',
+          'actorUid',
+          'actorUsername',
+          'actionType',
+          'section',
+          'summary',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'logId',
+          'actorUid',
+          'actorUsername',
+          'actionType',
+          'section',
+          'summary',
+          'snapshotId',
+          'createdAt'
+        ])
+        && isValidId(data.logId)
+        && data.logId == docId
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorUsername is string
+        && data.actorUsername.size() >= 3
+        && data.actorUsername.size() <= 64
+        && data.actionType in [
+          'config_update',
+          'config_restore_snapshot',
+          'config_reset_defaults',
+          'staff_create',
+          'staff_edit',
+          'staff_role_update',
+          'staff_revoke',
+          'password_change',
+          'analytics_clear'
+        ]
+        && data.section is string
+        && data.section.size() >= 1
+        && data.section.size() <= 120
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 600
+        && (!('snapshotId' in data) || isValidId(data.snapshotId))
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminAccessLog(data, docId) {
+      return data.keys().hasAll([
+          'logId',
+          'actorUid',
+          'actorUsername',
+          'actorRole',
+          'deviceCategory',
+          'deviceLabel',
+          'browserName',
+          'screenResolution',
+          'timezone',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'logId',
+          'actorUid',
+          'actorUsername',
+          'actorRole',
+          'deviceCategory',
+          'deviceLabel',
+          'browserName',
+          'screenResolution',
+          'timezone',
+          'createdAt'
+        ])
+        && isValidId(data.logId)
+        && data.logId == docId
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorUsername is string
+        && data.actorUsername.size() >= 3
+        && data.actorUsername.size() <= 64
+        && data.actorRole in ['admin', 'super_admin']
+        && data.deviceCategory in ['mobile', 'tablet', 'desktop']
+        && data.deviceLabel is string
+        && data.deviceLabel.size() >= 1
+        && data.deviceLabel.size() <= 120
+        && data.browserName is string
+        && data.browserName.size() >= 1
+        && data.browserName.size() <= 80
+        && data.screenResolution is string
+        && data.screenResolution.size() <= 40
+        && data.timezone is string
+        && data.timezone.size() <= 80
+        && data.createdAt == request.time;
+    }
+
+    function isValidStaffLoginAlias(data, usernameKey) {
+      return data is map
+        && data.keys().hasAll(['username', 'authEmail', 'uid', 'updatedAt'])
+        && data.keys().hasOnly(['username', 'authEmail', 'uid', 'updatedAt'])
+        && isValidUsernameKey(data.username)
+        && data.username == usernameKey
+        && data.authEmail is string
+        && data.authEmail.size() >= 3
+        && data.authEmail.size() <= 200
+        && isValidId(data.uid)
+        && data.updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/admins/$(data.uid))
+        && getAfter(/databases/$(database)/documents/admins/$(data.uid)).data.username == usernameKey;
+    }
+
+    function isValidRootAuditLog(data, docId) {
+      return data.keys().hasAll(['logId', 'actorUid', 'section', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'actorUid', 'section', 'summary', 'createdAt'])
+        && isValidId(data.logId)
+        && data.logId == docId
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.section is string
+        && data.section.size() >= 1
+        && data.section.size() <= 120
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 600
+        && data.createdAt == request.time;
+    }
+
+    function isValidConfigSnapshot(data, docId) {
+      return data.keys().hasAll([
+          'snapshotId',
+          'actorUid',
+          'actorUsername',
+          'section',
+          'summary',
+          'configData',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'snapshotId',
+          'actorUid',
+          'actorUsername',
+          'section',
+          'summary',
+          'configData',
+          'createdAt'
+        ])
+        && isValidId(data.snapshotId)
+        && data.snapshotId == docId
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorUsername is string
+        && data.actorUsername.size() >= 3
+        && data.actorUsername.size() <= 64
+        && data.section is string
+        && data.section.size() >= 1
+        && data.section.size() <= 120
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 400
+        && isValidConfigPayloadMap(data.configData)
+        && data.createdAt == request.time;
+    }
+
+    function isValidAnalyticsSnapshot(data, docId) {
+      return data.keys().hasAll([
+          'snapshotId',
+          'actorUid',
+          'actorUsername',
+          'reason',
+          'periodStartIso',
+          'periodEndIso',
+          'eventCount',
+          'summary',
+          'eventsBackup',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'snapshotId',
+          'actorUid',
+          'actorUsername',
+          'reason',
+          'periodStartIso',
+          'periodEndIso',
+          'eventCount',
+          'summary',
+          'eventsBackup',
+          'createdAt'
+        ])
+        && isValidId(data.snapshotId)
+        && data.snapshotId == docId
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorUsername is string
+        && data.actorUsername.size() >= 3
+        && data.actorUsername.size() <= 64
+        && data.reason is string
+        && data.reason.size() >= 1
+        && data.reason.size() <= 300
+        && data.periodStartIso is string
+        && data.periodStartIso.size() >= 1
+        && data.periodStartIso.size() <= 64
+        && data.periodEndIso is string
+        && data.periodEndIso.size() >= 1
+        && data.periodEndIso.size() <= 64
+        && data.eventCount is int
+        && data.eventCount >= 0
+        && data.eventCount <= 250
+        && data.summary is map
+        && data.eventsBackup is list
+        && data.eventsBackup.size() <= 250
+        && (data.eventsBackup.size() == 0 || data.eventsBackup[0] is map)
+        && data.createdAt == request.time;
+    }
+
+    function isValidContactMessage(data, docId) {
+      return data is map
+        && data.keys().hasAll([
+          'msgId',
+          'senderName',
+          'senderContact',
+          'subject',
+          'message',
+          'sourceTag',
+          'device',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'msgId',
+          'senderName',
+          'senderContact',
+          'subject',
+          'message',
+          'sourceTag',
+          'targetEmail',
+          'device',
+          'status',
+          'createdAt'
+        ])
+        && isValidId(data.msgId)
+        && data.msgId == docId
+        && data.senderName is string
+        && data.senderName.size() >= 2
+        && data.senderName.size() <= 100
+        && data.senderContact is string
+        && data.senderContact.size() <= 160
+        && data.subject is string
+        && data.subject.size() <= 140
+        && data.message is string
+        && data.message.size() >= 3
+        && data.message.size() <= 1500
+        && data.sourceTag is string
+        && data.sourceTag.size() >= 1
+        && data.sourceTag.size() <= 120
+        && (!('targetEmail' in data) || isValidContactEmailValue(data.targetEmail))
+        && data.device in ['mobile', 'desktop']
+        && data.status in ['new', 'read', 'archived']
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    match /root_admins_v2/{uid} {
+      allow get: if isAuthenticatedStaffAccount() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isAuthenticatedStaffAccount()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidRootAdminUser(incoming())
+        && incoming().uid == uid
+        && !exists(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
+        && existsAfter(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
+        && getAfter(/databases/$(database)/documents/system_meta/root_bootstrap_v2).data.rootUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isRootAdmin() && isValidId(uid) && uid == request.auth.uid;
+    }
+
+    match /root_audit_logs/{logId} {
+      allow get: if isRootAdmin() && isValidId(logId);
+      allow list: if isRootAdmin();
+      allow create: if isRootAdmin() && isValidId(logId) && isValidRootAuditLog(incoming(), logId);
+      allow update, delete: if false;
+    }
+
+    match /analytics_snapshots/{snapshotId} {
+      allow get: if isRootAdmin() && isValidId(snapshotId);
+      allow list: if isRootAdmin();
+      allow create: if isSuperAdmin() && isValidId(snapshotId) && isValidAnalyticsSnapshot(incoming(), snapshotId);
+      allow update, delete: if false;
+    }
+
+    match /system_meta/{docId} {
+      allow get: if isValidId(docId) && docId in ['bootstrap', 'root_bootstrap_v2', 'emergency_state'];
+      allow list: if false;
+      allow create: if (
+          isAuthenticatedStaffAccount()
+          && isValidId(docId)
+          && docId == 'bootstrap'
+          && !exists(/databases/$(database)/documents/system_meta/bootstrap)
+          && isValidBootstrapDoc(incoming())
+          && incoming().superAdminUid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+        )
+        || (
+          isAuthenticatedStaffAccount()
+          && isValidId(docId)
+          && docId == 'root_bootstrap_v2'
+          && !exists(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
+          && isValidRootBootstrapDoc(incoming())
+          && incoming().rootUid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid))
+        )
+        || (
+          isRootAdmin()
+          && isValidId(docId)
+          && docId == 'emergency_state'
+          && isValidEmergencyState(incoming())
+        );
+      allow update: if isRootAdmin()
+        && isValidId(docId)
+        && docId == 'emergency_state'
+        && isValidEmergencyState(incoming());
+      allow delete: if isRootAdmin() && isValidId(docId) && docId == 'root_bootstrap_v2';
+    }
 
     match /config/{configId} {
       allow get: if isValidId(configId) && configId == 'calculator';
       allow list: if false;
-      allow create: if isValidId(configId)
+      allow create: if isSuperAdmin()
+        && isValidId(configId)
         && configId == 'calculator'
-        && isValidConfig(incoming())
-        && (isRootAdmin() || isSuperAdmin());
-      allow update: if isValidId(configId)
+        && isValidCalculatorConfig(incoming())
+        && (incoming().meta.get('contactEmail', '') == '' || isRootAdmin());
+      allow update: if isSuperAdmin()
+        && isValidId(configId)
         && configId == 'calculator'
-        && isValidConfig(incoming())
-        && (
-          isRootAdmin()
-          || (
-            isSuperAdmin()
-            && !incoming().diff(existing()).affectedKeys().hasAny(['layout'])
-          )
-        );
+        && isValidCalculatorConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'meta',
+          'foreignGeoPoints',
+          'foreignIncompleteMessage',
+          'regions',
+          'institutions',
+          'scoring',
+          'eligibilityConditions',
+          'socialLinks',
+          'layout',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && (!('layout' in incoming().diff(existing()).affectedKeys()) || isRootAdmin())
+        && (incoming().meta.get('contactEmail', '') == existing().meta.get('contactEmail', '') || isRootAdmin());
       allow delete: if false;
     }
 
     match /analytics_events/{eventId} {
-      allow get: if isValidId(eventId) && isAnyActiveAdmin();
-      allow list: if isAnyActiveAdmin();
-      allow create: if isValidId(eventId) && isValidAnalyticsEvent(incoming());
-      allow update: if false;
-      allow delete: if isValidId(eventId) && (isRootAdmin() || isSuperAdmin());
-    }
-
-    match /analytics_snapshots/{snapshotId} {
-      allow get: if isValidId(snapshotId) && isRootAdmin();
-      allow list: if isRootAdmin();
-      allow create: if isValidId(snapshotId)
-        && isValidAnalyticsSnapshot(incoming())
-        && (isRootAdmin() || isSuperAdmin());
-      allow update: if false;
-      allow delete: if isValidId(snapshotId) && isRootAdmin();
-    }
-
-    match /config_snapshots/{snapshotId} {
-      allow get: if isValidId(snapshotId) && (isRootAdmin() || isSuperAdmin());
-      allow list: if isRootAdmin() || isSuperAdmin();
-      allow create: if isValidId(snapshotId)
-        && isValidConfigSnapshot(incoming())
-        && (isRootAdmin() || isSuperAdmin());
-      allow update: if false;
-      allow delete: if false;
-    }
-
-    match /staff_lookup/{username} {
-      allow get: if isValidUsernameKey(username);
-      allow list: if false;
-      allow create, update: if isValidUsernameKey(username)
-        && isValidStaffLookup(incoming())
-        && (isRootAdmin() || isSuperAdmin());
-      allow delete: if isValidUsernameKey(username) && (isRootAdmin() || isSuperAdmin());
-    }
-
-    match /admins/{adminId} {
-      allow get: if isValidAdminDocId(adminId) && (
-        isRootAdmin()
-        || isSuperAdmin()
-        || (isStaffAuthUser() && request.auth.uid == adminId)
-      );
-      allow list: if isRootAdmin() || isSuperAdmin();
-      allow create: if isValidId(adminId)
-        && isValidAdminUser(incoming())
-        && incoming().uid == adminId
-        && incoming().createdAt == request.time
-        && (isRootAdmin() || (isSuperAdmin() && incoming().role == 'admin'));
-      allow update: if isValidId(adminId)
-        && isValidAdminUser(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().uid == existing().uid
+      allow get: if isAdmin() && isValidId(eventId);
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId)
+        && isValidAnalyticsEvent(incoming())
         && (
-          isRootAdmin()
+          incoming().createdAt == request.time
+          || (isRootAdmin() && incoming().createdAt is timestamp)
+        );
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(eventId);
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isSuperAdmin() || (isAuthenticatedStaffAccount() && request.auth.uid == uid));
+      allow list: if isSuperAdmin();
+      allow create: if isAuthenticatedStaffAccount()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().get('passwordWiped', false) == false
+        && incoming().get('mustChangePassword', false) == false
+        && (
+          isSuperAdmin()
+          || (
+            uid == request.auth.uid
+            && incoming().role == 'super_admin'
+            && !exists(/databases/$(database)/documents/system_meta/bootstrap)
+            && existsAfter(/databases/$(database)/documents/system_meta/bootstrap)
+            && getAfter(/databases/$(database)/documents/system_meta/bootstrap).data.superAdminUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isRootAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role',
+              'passwordWiped',
+              'mustChangePassword',
+              'passwordWipedAt',
+              'lastSessionRevokedAt',
+              'updatedAt'
+            ])
+          )
           || (
             isSuperAdmin()
-            && existing().role == 'admin'
-            && incoming().role == 'admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
           )
-        );
-      allow delete: if isValidAdminDocId(adminId) && (
-        isRootAdmin()
-        || (isSuperAdmin() && existing().role == 'admin')
-      );
-    }
-
-    match /root_admins_v2/{rootId} {
-      allow get: if isValidId(rootId) && (
-        isRootAdmin()
-        || (isRootAuthUser() && rootId == request.auth.uid)
-      );
-      allow list: if isRootAdmin();
-      allow create: if isValidId(rootId)
-        && isValidRootAdminUser(incoming())
-        && incoming().uid == rootId
-        && incoming().createdAt == request.time
-        && (
-          isRootAdmin()
           || (
-            isRootAuthUser()
-            && rootId == request.auth.uid
-            && !exists(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
-            && existsAfter(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
+            isAuthenticatedStaffAccount()
+            && request.auth.uid == uid
+            && isEmergencySessionValid()
+            && isStaffRecordActive(existing())
+            && existing().get('mustChangePassword', false) == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['mustChangePassword', 'updatedAt'])
+            && incoming().mustChangePassword == false
           )
         );
-      allow update: if isValidId(rootId)
-        && isValidRootAdminUser(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().uid == existing().uid
-        && isRootAdmin();
-      allow delete: if isValidId(rootId) && isRootAdmin();
+      allow delete: if isSuperAdmin() && isValidId(uid) && uid != request.auth.uid;
     }
 
     match /admin_audit_logs/{logId} {
-      allow get: if isValidId(logId) && (isRootAdmin() || isSuperAdmin());
-      allow list: if isRootAdmin() || isSuperAdmin();
-      allow create: if isValidId(logId)
-        && isValidAuditLog(incoming())
-        && (isRootAdmin() || isSuperAdmin());
-      allow update: if false;
-      allow delete: if false;
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(logId) && isValidAuditLog(incoming(), logId);
+      allow update, delete: if false;
     }
 
     match /admin_access_logs/{logId} {
-      allow get: if isValidId(logId) && (isRootAdmin() || isSuperAdmin());
-      allow list: if isRootAdmin() || isSuperAdmin();
-      allow create: if isValidId(logId)
-        && (isStaffAuthUser() || isRootAuthUser())
-        && incoming().uid == request.auth.uid
-        && isValidAccessLog(incoming());
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+      allow create: if isAuthenticatedStaffAccount() && isValidId(logId) && isValidAdminAccessLog(incoming(), logId);
       allow update: if false;
-      allow delete: if isValidId(logId) && isRootAdmin();
+      allow delete: if isSuperAdmin() && isValidId(logId);
     }
 
-    match /root_audit_logs/{logId} {
-      allow get: if isValidId(logId) && isRootAdmin();
-      allow list: if isRootAdmin();
-      allow create: if isValidId(logId)
-        && isValidAuditLog(incoming())
-        && isRootAdmin();
-      allow update: if false;
-      allow delete: if false;
+    match /staff_login_aliases/{username} {
+      allow get: if isValidUsernameKey(username);
+      allow list: if false;
+      allow create, update: if isSuperAdmin() && isValidUsernameKey(username) && isValidStaffLoginAlias(incoming(), username);
+      allow delete: if isSuperAdmin() && isValidUsernameKey(username);
     }
 
-    match /system_meta/{metaId} {
-      allow get: if isValidId(metaId) && (
-        metaId == 'emergency_state'
-        || metaId == 'root_bootstrap_v2'
-      );
+    match /config_snapshots/{snapshotId} {
+      allow get: if isSuperAdmin() && isValidId(snapshotId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(snapshotId) && isValidConfigSnapshot(incoming(), snapshotId);
+      allow update, delete: if false;
+    }
+
+    match /contact_messages/{msgId} {
+      allow get: if isRootAdmin() && isValidId(msgId);
       allow list: if isRootAdmin();
-      allow create: if isValidId(metaId)
-        && isValidSystemMeta(incoming())
-        && (
-          isRootAdmin()
-          || (
-            metaId == 'root_bootstrap_v2'
-            && isRootAuthUser()
-            && !exists(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
-            && existsAfter(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid))
-          )
-        );
-      allow update: if isValidId(metaId)
-        && isValidSystemMeta(incoming())
-        && isRootAdmin();
-      allow delete: if isValidId(metaId) && isRootAdmin();
+      allow create: if isValidId(msgId)
+        && isValidContactMessage(incoming(), msgId)
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time;
+      allow update: if isRootAdmin()
+        && isValidId(msgId)
+        && isValidContactMessage(incoming(), msgId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && incoming().msgId == existing().msgId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isRootAdmin() && isValidId(msgId);
     }
   }
 }
