@@ -143,7 +143,7 @@
     },
     "SystemMeta": {
       "title": "SystemMeta",
-      "description": "System bootstrap, emergency lock state, and root-configured contact email settings documents.",
+      "description": "System bootstrap and emergency lock state documents.",
       "type": "object",
       "properties": {
         "maintenanceMode": { "type": "boolean" },
@@ -151,32 +151,10 @@
         "adminsFrozen": { "type": "boolean" },
         "globalSessionCutoff": { "type": "number" },
         "initialized": { "type": "boolean" },
-        "contactEnabled": { "type": "boolean" },
-        "recipientEmail": { "type": "string", "maxLength": 160 },
-        "emailSourceLabel": { "type": "string", "maxLength": 120 },
         "updatedBy": { "type": "string", "maxLength": 160 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatedBy", "updatedAt"]
-    },
-    "ContactMessage": {
-      "title": "ContactMessage",
-      "description": "Visitor contact inquiry sent to the root-configured email and archived for the root admin inbox.",
-      "type": "object",
-      "properties": {
-        "senderName": { "type": "string", "minLength": 2, "maxLength": 100 },
-        "replyContact": { "type": "string", "minLength": 3, "maxLength": 120 },
-        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
-        "subject": { "type": "string", "minLength": 2, "maxLength": 200 },
-        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
-        "sourceLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "targetEmail": { "type": "string", "maxLength": 160 },
-        "emailDelivered": { "type": "boolean" },
-        "status": { "type": "string", "enum": ["unread", "read", "archived"] },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["senderName", "replyContact", "category", "subject", "message", "sourceLabel", "targetEmail", "emailDelivered", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -222,11 +200,7 @@
     },
     "/system_meta/{metaId}": {
       "schema": { "$ref": "#/entities/SystemMeta" },
-      "description": "Bootstrap, emergency state, and root-managed contact email settings documents."
-    },
-    "/contact_messages/{msgId}": {
-      "schema": { "$ref": "#/entities/ContactMessage" },
-      "description": "Visitor contact submissions archived privately for root_admin."
+      "description": "Bootstrap and emergency state control documents."
     }
   }
 }

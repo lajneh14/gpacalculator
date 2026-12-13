@@ -15,7 +15,6 @@ import {
 import { AdminDashboard } from './components/AdminDashboard';
 import { BackgroundDecorations } from './components/BackgroundDecorations';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
-import { ContactSection } from './components/ContactSection';
 import { EligibilityAccordion } from './components/EligibilityAccordion';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GrantsCalculatorSection } from './components/GrantsCalculatorSection';
@@ -36,11 +35,8 @@ import { getUniversityById } from './data/universities';
 import { calculateUniversityGpa, CalculatorState } from './engine/gpaCalculator';
 import { trackAnalyticsEvent } from './services/analyticsService';
 import {
-  ContactSettings,
-  DEFAULT_EMAIL_SOURCE_LABEL,
   EmergencyState,
   fetchAdminRecordByUid,
-  getDefaultContactSettings,
   normalizeConfigShape,
   saveConfigWithSnapshot,
 } from './services/dbService';
@@ -121,10 +117,6 @@ function MainApp() {
     updatedAtMs: 0,
   });
 
-  const [contactSettings, setContactSettings] = useState<ContactSettings>(() =>
-    getDefaultContactSettings()
-  );
-
   const [portalMode, setPortalMode] = useState<PortalMode | null>(() =>
     getPortalFromHash(window.location.hash)
   );
@@ -182,28 +174,6 @@ function MainApp() {
           ),
           adminsFrozen: Boolean(d.adminsFrozen),
           globalSessionCutoff: Number(d.globalSessionCutoff || 0),
-          updatedBy: String(d.updatedBy || 'root_admin'),
-          updatedAtMs: Date.now(),
-        });
-      },
-      () => {}
-    );
-    return unsub;
-  }, []);
-
-  // Live contact / email settings listener
-  useEffect(() => {
-    const unsub = onSnapshot(
-      doc(db, 'system_meta', 'contact_settings'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data();
-        setContactSettings({
-          contactEnabled: d.contactEnabled !== false,
-          recipientEmail: String(d.recipientEmail || '').trim(),
-          emailSourceLabel:
-            String(d.emailSourceLabel || DEFAULT_EMAIL_SOURCE_LABEL).trim() ||
-            DEFAULT_EMAIL_SOURCE_LABEL,
           updatedBy: String(d.updatedBy || 'root_admin'),
           updatedAtMs: Date.now(),
         });
@@ -705,10 +675,6 @@ function MainApp() {
           className={`flex-1 w-full ${containerMaxWidth} mx-auto px-3 sm:px-6 py-4 sm:py-7 space-y-4 sm:space-y-6 relative z-10`}
         >
           {sectionOrder.map((sec) => renderSection(sec))}
-
-          {!emergency.maintenanceMode && (
-            <ContactSection settings={contactSettings} />
-          )}
 
           {/* Print-only Certificate Layout */}
           <PrintCertificate

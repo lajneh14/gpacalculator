@@ -229,42 +229,15 @@ service cloud.firestore {
       return data.keys().hasAll(['updatedBy', 'updatedAt'])
         && data.keys().hasOnly([
           'maintenanceMode', 'maintenanceMessage', 'adminsFrozen',
-          'globalSessionCutoff', 'initialized',
-          'contactEnabled', 'recipientEmail', 'emailSourceLabel',
-          'updatedBy', 'updatedAt'
+          'globalSessionCutoff', 'initialized', 'updatedBy', 'updatedAt'
         ])
         && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
         && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500))
         && (!('adminsFrozen' in data) || data.adminsFrozen is bool)
         && (!('globalSessionCutoff' in data) || data.globalSessionCutoff is number)
         && (!('initialized' in data) || data.initialized is bool)
-        && (!('contactEnabled' in data) || data.contactEnabled is bool)
-        && (!('recipientEmail' in data) || (data.recipientEmail is string && data.recipientEmail.size() <= 160))
-        && (!('emailSourceLabel' in data) || (data.emailSourceLabel is string && data.emailSourceLabel.size() <= 120))
         && data.updatedBy is string && data.updatedBy.size() <= 160
         && data.updatedAt == request.time;
-    }
-
-    function isValidContactMessage(data) {
-      return data.keys().hasAll([
-          'senderName', 'replyContact', 'category', 'subject',
-          'message', 'sourceLabel', 'targetEmail', 'emailDelivered', 'status', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'senderName', 'replyContact', 'category', 'subject',
-          'message', 'sourceLabel', 'targetEmail', 'emailDelivered', 'status', 'createdAt', 'updatedAt'
-        ])
-        && data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 100
-        && data.replyContact is string && data.replyContact.size() >= 3 && data.replyContact.size() <= 120
-        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
-        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 200
-        && data.message is string && data.message.size() >= 5 && data.message.size() <= 2000
-        && data.sourceLabel is string && data.sourceLabel.size() >= 2 && data.sourceLabel.size() <= 120
-        && data.targetEmail is string && data.targetEmail.size() <= 160
-        && data.emailDelivered is bool
-        && data.status in ['unread', 'read', 'archived']
-        && data.createdAt is timestamp
-        && (!('updatedAt' in data) || data.updatedAt == request.time);
     }
 
     // --- Collection Rules ---
@@ -418,7 +391,6 @@ service cloud.firestore {
       allow get: if isValidId(metaId) && (
         metaId == 'emergency_state'
         || metaId == 'root_bootstrap_v2'
-        || metaId == 'contact_settings'
       );
       allow list: if isRootAdmin();
       allow create: if isValidId(metaId)
@@ -436,21 +408,6 @@ service cloud.firestore {
         && isValidSystemMeta(incoming())
         && isRootAdmin();
       allow delete: if isValidId(metaId) && isRootAdmin();
-    }
-
-    match /contact_messages/{msgId} {
-      allow get: if isValidId(msgId) && isRootAdmin();
-      allow list: if isRootAdmin();
-      allow create: if isValidId(msgId)
-        && isValidContactMessage(incoming())
-        && incoming().status == 'unread'
-        && incoming().createdAt == request.time;
-      allow update: if isValidId(msgId)
-        && isRootAdmin()
-        && isValidContactMessage(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-      allow delete: if isValidId(msgId) && isRootAdmin();
     }
   }
 }
