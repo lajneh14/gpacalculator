@@ -28,6 +28,9 @@ import {
   RotateCcw,
   Pencil,
   MonitorPlay,
+  Mail,
+  Send,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   BRAND_LOGOS,
@@ -53,7 +56,11 @@ import {
   backupAnalyticsSnapshot,
   clearAnalyticsBatchWithBackup,
   ConfigSnapshotRecord,
+  ContactMessageRecord,
+  ContactSettings,
   createStaffAdminAccount,
+  DEFAULT_EMAIL_SOURCE_LABEL,
+  deleteContactMessage,
   deleteStaffAdminAccount,
   EmergencyState,
   fetchAccessLogs,
@@ -62,14 +69,20 @@ import {
   fetchAnalyticsSnapshots,
   fetchAuditLogs,
   fetchConfigSnapshots,
+  fetchContactMessages,
+  fetchContactSettings,
   fetchEmergencyState,
+  getDefaultContactSettings,
   logRootPasswordChange,
   normalizeUrl,
   purgeAllAccessLogs,
   resetRootBootstrap,
   restoreAnalyticsSnapshot,
   saveConfigWithSnapshot,
+  saveContactSettings,
   saveEmergencyState,
+  sendFormSubmitEmail,
+  updateContactMessageStatus,
   updateStaffAdminAccount,
   writeAuditLog,
 } from '../services/dbService';
@@ -99,7 +112,8 @@ type AdminTabId =
   | 'backup_self'
   | 'root_emergency'
   | 'root_layout'
-  | 'root_vault_control';
+  | 'root_vault_control'
+  | 'root_contact';
 
 export function AdminDashboard({
   session,
@@ -169,6 +183,12 @@ export function AdminDashboard({
   const [rootCurrentPassword, setRootCurrentPassword] = useState('');
   const [rootNewPassword, setRootNewPassword] = useState('');
 
+  // Root-only visitor email & contact settings
+  const [contactSettings, setContactSettings] = useState<ContactSettings>(
+    getDefaultContactSettings
+  );
+  const [contactMessages, setContactMessages] = useState<ContactMessageRecord[]>([]);
+
   useEffect(() => {
     if (!initialDraftConfig) {
       setDraftConfig(config);
@@ -210,12 +230,16 @@ export function AdminDashboard({
       setEmergency(em);
 
       if (isRoot) {
-        const [rAud, aSnaps] = await Promise.all([
+        const [rAud, aSnaps, cSettings, cMsgs] = await Promise.all([
           fetchAuditLogs('root_audit_logs', 80),
           fetchAnalyticsSnapshots(40),
+          fetchContactSettings(),
+          fetchContactMessages(80),
         ]);
         setRootAuditLogs(rAud);
         setAnalyticsSnapshots(aSnaps);
+        setContactSettings(cSettings);
+        setContactMessages(cMsgs);
       }
     } catch (e) {
       notify('err', e instanceof Error ? e.message : 'تعذر تحميل بيانات الإدارة.');
@@ -439,6 +463,7 @@ export function AdminDashboard({
     { id: 'root_emergency', label: 'التحكم الطارئ والحماية', icon: <ShieldAlert className="h-4 w-4" />, minRole: 'root_admin' },
     { id: 'root_layout', label: 'ترتيب وتخطيط الموقع', icon: <LayoutGrid className="h-4 w-4" />, minRole: 'root_admin' },
     { id: 'root_vault_control', label: 'خزنة المالك والسجلات', icon: <Lock className="h-4 w-4" />, minRole: 'root_admin' },
+    { id: 'root_contact', label: 'البريد ورسائل الزوار', icon: <Mail className="h-4 w-4" />, minRole: 'root_admin' },
   ];
 
   const visibleTabs = tabs.filter((t) => {
@@ -2213,6 +2238,276 @@ export function AdminDashboard({
                     )}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 12 (ROOT ONLY): EMAIL TARGET & VISITOR MESSAGES */}
+        {activeTab === 'root_contact' && isRoot && (
+          <div className="space-y-5">
+            <div className="eng-card-lg p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#5E000B]">
+                    إعدادات البريد الإلكتروني لمراسلات الزوار (للمالك المخفي فقط)
+                  </h2>
+                  <p className="text-xs text-[#5C3A3E] mt-0.5">
+                    حدد البريد الإلكتروني الذي ستصلك عليه رسائل الزوار، وستصل كل رسالة موسومة باسم الموقع لتعرف مصدرها مباشرة.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    البريد الإلكتروني المستقبل للرسائل
+                  </label>
+                  <input
+                    type="email"
+                    dir="ltr"
+                    placeholder="example@domain.com"
+                    value={contactSettings.recipientEmail}
+                    onChange={(e) =>
+                      setContactSettings((p) => ({ ...p, recipientEmail: e.target.value }))
+                    }
+                    className="w-full min-h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg text-left font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    وسم المصدر المرفق في عنوان ومحتوى الإيميل
+                  </label>
+                  <input
+                    type="text"
+                    value={contactSettings.emailSourceLabel}
+                    onChange={(e) =>
+                      setContactSettings((p) => ({ ...p, emailSourceLabel: e.target.value }))
+                    }
+                    placeholder={DEFAULT_EMAIL_SOURCE_LABEL}
+                    className="w-full min-h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg font-bold text-[#5E000B]"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#FDF5E6] border border-[#FFA800]/50 p-3 text-xs text-[#4A0810] space-y-1">
+                <div className="font-extrabold">معاينة عنوان الرسالة عند وصولها إلى بريدك:</div>
+                <div className="font-bold text-[#960112]">
+                  [{contactSettings.emailSourceLabel.trim() || DEFAULT_EMAIL_SOURCE_LABEL}] عنوان رسالة الزائر — من: اسم المرسل
+                </div>
+                <div className="text-[11px] text-[#5C3A3E]">
+                  كما تحتوي الرسالة على حقل مخصص باسم «مصدر الرسالة: {contactSettings.emailSourceLabel.trim() || DEFAULT_EMAIL_SOURCE_LABEL}» بالإضافة إلى حفظ نسخة احتياطية هنا داخل خزنة المالك.
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#5E000B] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={contactSettings.contactEnabled}
+                  onChange={(e) =>
+                    setContactSettings((p) => ({ ...p, contactEnabled: e.target.checked }))
+                  }
+                />
+                تفعيل نموذج المراسلة للزوار في الصفحة الرئيسية للموقع
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const cleanEmail = contactSettings.recipientEmail.trim();
+                    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                      notify('err', 'يرجى إدخال صيغة بريد إلكتروني صحيحة أو ترك الحقل فارغاً.');
+                      return;
+                    }
+                    setBusy(true);
+                    try {
+                      await saveContactSettings(contactSettings, actorLabel);
+                      await loadGovernanceData();
+                      notify('ok', 'تم حفظ إعدادات البريد ووسم المصدر بنجاح.');
+                    } catch (e) {
+                      notify('err', e instanceof Error ? e.message : 'تعذر حفظ إعدادات البريد.');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="min-h-[42px] px-4 bg-[#960112] hover:bg-[#5E000B] text-white rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="h-4 w-4" />
+                  حفظ إعدادات البريد
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const cleanEmail = contactSettings.recipientEmail.trim();
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                      notify('err', 'أدخل بريداً إلكترونياً صحيحاً أولاً ثم جرّب الإرسال.');
+                      return;
+                    }
+                    setBusy(true);
+                    try {
+                      const sourceLabel =
+                        contactSettings.emailSourceLabel.trim() || DEFAULT_EMAIL_SOURCE_LABEL;
+                      const ok = await sendFormSubmitEmail(cleanEmail, {
+                        senderName: 'إدارة النظام — اختبار الربط',
+                        replyContact: cleanEmail,
+                        category: 'رسالة تفعيل واختبار',
+                        subject: 'تفعيل واستلام رسائل حاسبة نقاط القروض والمنح',
+                        message:
+                          'هذه رسالة تجريبية للتأكد من وصول مراسلات الزوار من حاسبة نقاط القروض والمنح إلى بريدك المعتمد.',
+                        sourceLabel,
+                      });
+                      if (ok) {
+                        notify(
+                          'ok',
+                          'تم إرسال الرسالة التجريبية! إذا كانت هذه أول مرة تستخدم هذا البريد، افتح بريدك (أو مجلد الرسائل غير المرغوب فيها) واضغط رابط التفعيل لمرة واحدة فقط.'
+                        );
+                      } else {
+                        notify(
+                          'err',
+                          'لم يؤكد مزود البريد الإرسال الفوري؛ تأكد من صحة البريد أو تفحص مجلد البريد الوارد لتأكيد التفعيل الأولي.'
+                        );
+                      }
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="min-h-[42px] px-4 bg-[#174E2B] hover:bg-[#1f6a3b] text-white rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="h-4 w-4" />
+                  إرسال رسالة تجريبية لتفعيل الإيميل
+                </button>
+              </div>
+            </div>
+
+            <div className="eng-card-lg p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-extrabold text-[#5E000B]">
+                    صندوق رسائل الزوار الواردة
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#960112] text-white text-[11px] font-bold">
+                    {toArabicDigits(contactMessages.filter((m) => m.status === 'unread').length)} غير مقروءة
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={loadGovernanceData}
+                  className="min-h-[36px] px-3 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-xs font-bold text-[#5E000B] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  تحديث الرسائل
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {contactMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`eng-card-md p-4 space-y-2 text-xs ${
+                      msg.status === 'unread' ? 'border-r-4 border-r-[#960112]' : 'opacity-90'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-extrabold text-[#5E000B]">{msg.subject}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              msg.status === 'unread'
+                                ? 'bg-[#960112] text-white'
+                                : 'bg-[#EEE4E2] text-[#5C3A3E]'
+                            }`}
+                          >
+                            {msg.status === 'unread' ? 'جديدة' : 'مقروءة'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-[#FFF1D6] text-[#4A0810] text-[10px] font-bold">
+                            {msg.category}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              msg.emailDelivered
+                                ? 'bg-[#EDF8F1] text-[#174E2B]'
+                                : 'bg-[#FFF5E5] text-[#8A5300]'
+                            }`}
+                          >
+                            {msg.emailDelivered ? 'وصلت للبريد' : 'محفوظة في الخزنة'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#5C3A3E]">
+                          المرسل: <strong className="text-[#23080B]">{msg.senderName}</strong> · وسيلة الرد:{' '}
+                          <span dir="ltr" className="font-bold text-[#5E000B]">
+                            {msg.replyContact}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#5C3A3E]">
+                          المصدر: <strong>{msg.sourceLabel}</strong> · {formatDateArabic(msg.createdAtMs)}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {msg.status === 'unread' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await updateContactMessageStatus(msg.id, 'read');
+                                setContactMessages((prev) =>
+                                  prev.map((x) => (x.id === msg.id ? { ...x, status: 'read' } : x))
+                                );
+                              } catch (e) {
+                                notify('err', e instanceof Error ? e.message : 'تعذر تحديث الحالة.');
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className="min-h-[32px] px-2.5 bg-[#174E2B] text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            تحديد كمقروءة
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              await deleteContactMessage(msg.id, actorLabel);
+                              setContactMessages((prev) => prev.filter((x) => x.id !== msg.id));
+                              notify('ok', 'تم حذف الرسالة.');
+                            } catch (e) {
+                              notify('err', e instanceof Error ? e.message : 'تعذر حذف الرسالة.');
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className="min-h-[32px] px-2.5 bg-[#B40014] text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          حذف
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="rounded-lg bg-white/90 border border-[rgba(94,0,11,0.12)] p-3 text-xs text-[#23080B] leading-relaxed whitespace-pre-wrap">
+                      {msg.message}
+                    </p>
+                  </div>
+                ))}
+
+                {!contactMessages.length && (
+                  <p className="text-xs text-[#5C3A3E] py-4 text-center">
+                    لا توجد رسائل من الزوار حتى الآن.
+                  </p>
+                )}
               </div>
             </div>
           </div>
