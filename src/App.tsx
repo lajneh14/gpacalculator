@@ -7,6 +7,7 @@ import { BackgroundDecorations } from './components/BackgroundDecorations';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
 import { EligibilityAccordion } from './components/EligibilityAccordion';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { GrantsCalculatorSection } from './components/GrantsCalculatorSection';
 import { OfficialLinksSection } from './components/OfficialLinksSection';
 import { PrintCertificate } from './components/PrintCertificate';
 import {
@@ -39,11 +40,11 @@ function createInitialCalculatorState(): CalculatorState {
   const defaultUni = getUniversityById('just');
   return {
     universityId: 'just',
-    governorate: 'إربد',
-    mode: 'cumulative_and_semester',
-    inputFormat: 'letter',
-    previousGpa: '3.25',
-    previousHours: '48',
+    governorate: 'غير محدد',
+    mode: 'semester_only',
+    inputFormat: defaultUni.scaleType === 'percentage' ? 'percentage' : 'letter',
+    previousGpa: '',
+    previousHours: '',
     courses: [
       {
         id: 'c_init_1',
@@ -137,10 +138,17 @@ function MainApp() {
       (snap) => {
         if (!snap.exists()) return;
         const data = snap.data() as Partial<CalculatorSiteConfig>;
+        const mergedSections = {
+          ...DEFAULT_CALCULATOR_CONFIG.sections,
+          ...(data.sections || {}),
+        };
+        if (mergedSections.linksTitle === 'القنوات والصفحات الرسمية') {
+          mergedSections.linksTitle = 'الصفحات الرسمية';
+        }
         setConfig({
           ...DEFAULT_CALCULATOR_CONFIG,
           ...data,
-          sections: { ...DEFAULT_CALCULATOR_CONFIG.sections, ...(data.sections || {}) },
+          sections: mergedSections,
           layout: { ...DEFAULT_CALCULATOR_CONFIG.layout, ...(data.layout || {}) },
           officialLinks: Array.isArray(data.officialLinks)
             ? data.officialLinks
@@ -474,11 +482,13 @@ function MainApp() {
 
     if (key === 'links') {
       return (
-        <OfficialLinksSection
-          key="links"
-          title={config.sections.linksTitle}
-          links={config.officialLinks}
-        />
+        <div key="links" className="space-y-6">
+          <GrantsCalculatorSection />
+          <OfficialLinksSection
+            title={config.sections.linksTitle}
+            links={config.officialLinks}
+          />
+        </div>
       );
     }
 

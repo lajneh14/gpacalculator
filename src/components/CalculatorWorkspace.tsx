@@ -12,16 +12,13 @@ import {
   Layers,
   Award,
   RefreshCw,
-  BookOpen,
 } from 'lucide-react';
 import { BRAND_LOGOS, CalculatorSiteConfig, QuestionStepKey } from '../data/defaultConfig';
 import {
-  JORDAN_GOVERNORATES,
   JORDAN_PUBLIC_UNIVERSITIES,
   UniversityProfile,
 } from '../data/universities';
 import {
-  CalculationMode,
   CalculatorState,
   CourseInput,
   GpaCalculationResult,
@@ -122,7 +119,7 @@ export function CalculatorWorkspace({
     onChangeState((prev) => ({
       ...prev,
       universityId: uniId,
-      inputFormat: nextUni.supportsLetterInput ? 'letter' : 'percentage',
+      inputFormat: nextUni.scaleType === 'percentage' ? 'percentage' : 'letter',
       courses: prev.courses.map((c) => ({
         ...c,
         gradeSymbol: nextUni.grades[0]?.symbol ?? '',
@@ -217,50 +214,12 @@ export function CalculatorWorkspace({
               );
             })}
           </div>
-
-          {/* Governorate selector for accurate regional analytics */}
-          <div className="pt-1 flex flex-wrap items-center gap-3">
-            <label htmlFor="gov-select" className="text-xs font-semibold text-[#5C3A3E]">
-              المحافظة (اختياري):
-            </label>
-            <select
-              id="gov-select"
-              value={state.governorate}
-              onChange={(e) =>
-                onChangeState((prev) => ({ ...prev, governorate: e.target.value }))
-              }
-              className="min-h-[40px] px-3 py-1.5 text-xs sm:text-sm bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-[#23080B] focus:outline-none focus:border-[#960112]"
-            >
-              <option value="غير محدد">اختر المحافظة...</option>
-              {JORDAN_GOVERNORATES.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
       );
     }
 
     if (stepKey === 'mode') {
-      const modes: { id: CalculationMode; title: string; sub: string }[] = [
-        {
-          id: 'cumulative_and_semester',
-          title: 'الفصلي والتراكمي معاً',
-          sub: 'حساب فصلك الحالي وتحديث التراكمي مع المواد المعادة',
-        },
-        {
-          id: 'semester_only',
-          title: 'المعدل الفصلي فقط',
-          sub: 'لطلبة السنة الأولى أو لحساب فصل واحد مستقل',
-        },
-        {
-          id: 'target_planner',
-          title: 'حاسبة المعدل المستهدف',
-          sub: 'اعرف المعدل الفصلي اللازم للوصول لهدفك التراكمي',
-        },
-      ];
+      const includeCumulative = state.mode === 'cumulative_and_semester';
 
       return (
         <div key="mode" className="space-y-3 pt-4 border-t border-[rgba(94,0,11,0.1)]">
@@ -269,60 +228,48 @@ export function CalculatorWorkspace({
               <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#960112] text-white text-xs tabular-nums-strict">
                 {numStr}
               </span>
-              طريقة ونوع الحساب
+              نوع الحساب
             </label>
 
-            {university.supportsLetterInput && university.supportsPercentInput && (
-              <div className="inline-flex items-center gap-1 p-1 bg-[#FDF5E6] border border-[rgba(94,0,11,0.14)] eng-btn-radius">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeState((prev) => ({ ...prev, inputFormat: 'letter' }))
-                  }
-                  className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors whitespace-nowrap ${
-                    state.inputFormat === 'letter'
-                      ? 'bg-[#960112] text-white'
-                      : 'text-[#5C3A3E] hover:text-[#23080B]'
-                  }`}
-                >
-                  رموز (A+ .. F)
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeState((prev) => ({ ...prev, inputFormat: 'percentage' }))
-                  }
-                  className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors whitespace-nowrap ${
-                    state.inputFormat === 'percentage'
-                      ? 'bg-[#960112] text-white'
-                      : 'text-[#5C3A3E] hover:text-[#23080B]'
-                  }`}
-                >
-                  علامة مئوية (%)
-                </button>
-              </div>
-            )}
+            <span className="text-xs font-semibold text-[#5C3A3E]">
+              {university.scaleType === 'percentage'
+                ? 'نظام العلامات: مئوي (100%)'
+                : `نظام العلامات: رموز (${toArabicDigits(university.maxScale.toFixed(2))})`}
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {modes.map((m) => {
-              const active = state.mode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onChangeState((prev) => ({ ...prev, mode: m.id }))}
-                  className={`eng-choice-card min-h-[56px] p-3 eng-btn-radius border text-right cursor-pointer ${
-                    active
-                      ? 'eng-choice-card-active bg-[#FFF1D6] border-[#FFA800] text-[#5E000B]'
-                      : 'bg-white border-[rgba(94,0,11,0.14)] text-[#23080B] hover:bg-[#FDF5E6]'
-                  }`}
-                >
-                  <div className="text-xs sm:text-sm font-bold">{m.title}</div>
-                  <div className="text-[11px] text-[#5C3A3E] mt-0.5 leading-snug">{m.sub}</div>
-                </button>
-              );
-            })}
+          <div className="rounded-xl border border-[rgba(94,0,11,0.14)] bg-[#FDF5E6]/60 p-3.5 space-y-2.5">
+            <div className="text-xs sm:text-sm font-bold text-[#5E000B]">
+              الحساب الرسمي المعتمد: المعدل الفصلي
+            </div>
+
+            <label
+              className={`flex items-start gap-3 p-3 eng-btn-radius border cursor-pointer transition-colors ${
+                includeCumulative
+                  ? 'bg-[#FFF1D6] border-[#FFA800] text-[#5E000B]'
+                  : 'bg-white border-[rgba(94,0,11,0.16)] text-[#23080B] hover:bg-[#FFF9EF]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={includeCumulative}
+                onChange={(e) =>
+                  onChangeState((prev) => ({
+                    ...prev,
+                    mode: e.target.checked ? 'cumulative_and_semester' : 'semester_only',
+                  }))
+                }
+                className="mt-0.5 h-5 w-5 accent-[#960112] rounded cursor-pointer shrink-0"
+              />
+              <div className="space-y-0.5">
+                <div className="text-xs sm:text-sm font-bold text-[#5E000B]">
+                  أرغب بحساب المعدل التراكمي أيضاً
+                </div>
+                <div className="text-[11px] text-[#5C3A3E] leading-snug">
+                  ضع علامة صح لإظهار خانات المعدل والساعات التراكمية السابقة مع إمكانية احتساب المواد المعادة
+                </div>
+              </div>
+            </label>
           </div>
         </div>
       );
@@ -468,9 +415,7 @@ export function CalculatorWorkspace({
       );
     }
 
-    const usePercentageField =
-      university.scaleType === 'percentage' ||
-      (university.supportsPercentInput && state.inputFormat === 'percentage');
+    const usePercentageField = university.scaleType === 'percentage';
 
     return (
       <div key="courses" className="space-y-3 pt-4 border-t border-[rgba(94,0,11,0.1)]">
@@ -570,21 +515,23 @@ export function CalculatorWorkspace({
 
                 {/* Retake + Delete */}
                 <div className="sm:col-span-3 flex items-center gap-2">
-                  {state.mode === 'cumulative_and_semester' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCoursePatch(course.id, { isRetake: !course.isRetake })
+                  <label
+                    className={`flex-1 min-h-[44px] px-3 py-2 eng-btn-radius border text-xs font-bold cursor-pointer transition-colors whitespace-nowrap inline-flex items-center justify-center gap-2 ${
+                      course.isRetake
+                        ? 'bg-[#FFF1D6] border-[#FFA800] text-[#5E000B]'
+                        : 'bg-white border-[rgba(94,0,11,0.18)] text-[#5C3A3E] hover:bg-[#FFF9EF]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={course.isRetake}
+                      onChange={(e) =>
+                        handleCoursePatch(course.id, { isRetake: e.target.checked })
                       }
-                      className={`flex-1 min-h-[44px] px-2.5 py-2 eng-btn-radius border text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                        course.isRetake
-                          ? 'bg-[#FFF1D6] border-[#FFA800] text-[#5E000B]'
-                          : 'bg-white border-[rgba(94,0,11,0.18)] text-[#5C3A3E] hover:bg-[#FFF9EF]'
-                      }`}
-                    >
-                      {course.isRetake ? 'معادة ✓' : 'مادة جديدة'}
-                    </button>
-                  )}
+                      className="h-4 w-4 accent-[#960112] rounded cursor-pointer shrink-0"
+                    />
+                    <span>مادة معادة</span>
+                  </label>
 
                   <button
                     type="button"
@@ -598,7 +545,7 @@ export function CalculatorWorkspace({
                 </div>
               </div>
 
-              {/* Conditional Retake Old Grade input */}
+              {/* Conditional Retake Old Grade input or semester note */}
               {course.isRetake && state.mode === 'cumulative_and_semester' && (
                 <div className="eng-reveal pt-2.5 border-t border-[rgba(94,0,11,0.1)] flex flex-wrap items-center gap-3">
                   <span className="text-xs font-bold text-[#960112]">
@@ -630,6 +577,12 @@ export function CalculatorWorkspace({
                       ))}
                     </select>
                   )}
+                </div>
+              )}
+
+              {course.isRetake && state.mode === 'semester_only' && (
+                <div className="eng-reveal pt-2 border-t border-[rgba(94,0,11,0.1)] text-[11px] font-semibold text-[#5C3A3E]">
+                  تُحتسب هذه المادة ضمن المعدل الفصلي بشكل طبيعي، ولحساب استبدال علامتها في التراكمي فعّل خيار «أرغب بحساب المعدل التراكمي أيضاً» أعلاه.
                 </div>
               )}
             </div>
@@ -821,15 +774,25 @@ export function CalculatorWorkspace({
                       ? formatGpaArabic(result.targetRequiredSemesterGpa ?? 0, university.scaleType)
                       : formatGpaArabic(result.semesterGpa, university.scaleType),
                 },
-                {
-                  icon: <Award className="h-4 w-4 text-[#FFA800]" />,
-                  label: 'المعدل التراكمي',
-                  value: formatGpaArabic(result.cumulativeGpa, university.scaleType),
-                },
+                ...(result.mode !== 'semester_only'
+                  ? [
+                      {
+                        icon: <Award className="h-4 w-4 text-[#FFA800]" />,
+                        label: 'المعدل التراكمي',
+                        value: formatGpaArabic(result.cumulativeGpa, university.scaleType),
+                      },
+                    ]
+                  : []),
                 {
                   icon: <Layers className="h-4 w-4 text-[#5E000B]" />,
-                  label: 'ساعات الفصل / الإجمالي',
-                  value: `${toArabicDigits(result.semesterCredits)} / ${toArabicDigits(result.totalCumulativeCredits)} ساعة`,
+                  label:
+                    result.mode === 'semester_only'
+                      ? 'ساعات الفصل المسجلة'
+                      : 'ساعات الفصل / الإجمالي',
+                  value:
+                    result.mode === 'semester_only'
+                      ? `${toArabicDigits(result.semesterCredits)} ساعة`
+                      : `${toArabicDigits(result.semesterCredits)} / ${toArabicDigits(result.totalCumulativeCredits)} ساعة`,
                 },
                 ...(result.gpaDelta !== null
                   ? [
@@ -879,40 +842,6 @@ export function CalculatorWorkspace({
                 </div>
               )}
 
-              {/* Per-course breakdown summary */}
-              {result.breakdown.length > 0 && (
-                <div className="pt-2 space-y-1.5">
-                  <div className="text-xs font-bold text-[#5C3A3E] flex items-center gap-1.5">
-                    <BookOpen className="h-3.5 w-3.5 text-[#960112]" />
-                    تفصيل نقاط المساقات
-                  </div>
-                  <div className="max-h-56 overflow-y-auto space-y-1.5 pl-1">
-                    {result.breakdown.map((item, idx) => (
-                      <div
-                        key={item.id}
-                        style={{ animationDelay: `${(idx + 4) * 55}ms` }}
-                        className="eng-breakdown-row flex items-center justify-between gap-2 rounded-lg bg-[#FDF5E6]/80 border border-[rgba(94,0,11,0.1)] px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-[#23080B] truncate">
-                            {item.name}{' '}
-                            {item.isRetake && (
-                              <span className="text-[#960112] font-semibold">(معادة)</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-[#5C3A3E]">
-                            {toArabicDigits(item.credits)} س · {item.gradeLabel}
-                            {item.note ? ` · ${item.note}` : ''}
-                          </div>
-                        </div>
-                        <div className="shrink-0 font-extrabold tabular-nums-strict text-[#5E000B]">
-                          {toArabicDigits(item.weightedPoints.toFixed(2))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
 

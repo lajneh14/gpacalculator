@@ -127,10 +127,14 @@ export async function fetchPublicConfig(): Promise<CalculatorSiteConfig> {
     const snap = await getDoc(doc(db, 'config', 'calculator'));
     if (!snap.exists()) return DEFAULT_CALCULATOR_CONFIG;
     const data = snap.data() as Partial<CalculatorSiteConfig>;
+    const mergedSections = { ...DEFAULT_CALCULATOR_CONFIG.sections, ...(data.sections || {}) };
+    if (mergedSections.linksTitle === 'القنوات والصفحات الرسمية') {
+      mergedSections.linksTitle = 'الصفحات الرسمية';
+    }
     return {
       ...DEFAULT_CALCULATOR_CONFIG,
       ...data,
-      sections: { ...DEFAULT_CALCULATOR_CONFIG.sections, ...(data.sections || {}) },
+      sections: mergedSections,
       layout: { ...DEFAULT_CALCULATOR_CONFIG.layout, ...(data.layout || {}) },
       officialLinks: Array.isArray(data.officialLinks) ? data.officialLinks : DEFAULT_CALCULATOR_CONFIG.officialLinks,
     };

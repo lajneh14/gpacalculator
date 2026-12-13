@@ -364,8 +364,8 @@ export function AdminDashboard({
   };
 
   const questionLabels: Record<QuestionStepKey, string> = {
-    university: 'اختيار الجامعة والمحافظة',
-    mode: 'طريقة ونوع الحساب',
+    university: 'اختيار الجامعة الحكومية',
+    mode: 'نوع الحساب',
     previous: 'السجل التراكمي السابق',
     courses: 'مساقات الفصل / الهدف',
   };
@@ -612,7 +612,7 @@ export function AdminDashboard({
               </div>
 
               {/* Devices & Tops */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="rounded-xl border border-[rgba(94,0,11,0.12)] bg-white p-4 space-y-2">
                   <h3 className="text-sm font-bold text-[#5E000B]">الأجهزة المستخدمة</h3>
                   <div className="text-xs space-y-1.5 tabular-nums-strict">
@@ -648,22 +648,6 @@ export function AdminDashboard({
                 </div>
 
                 <div className="rounded-xl border border-[rgba(94,0,11,0.12)] bg-white p-4 space-y-2">
-                  <h3 className="text-sm font-bold text-[#5E000B]">أكثر المحافظات</h3>
-                  <div className="text-xs space-y-1.5 tabular-nums-strict">
-                    {summary.topGovernorates.length ? (
-                      summary.topGovernorates.map((g) => (
-                        <div key={g.label} className="flex justify-between gap-2">
-                          <span className="truncate">{g.label}</span>
-                          <strong>{toArabicDigits(g.count)}</strong>
-                        </div>
-                      ))
-                    ) : (
-                      <span className="text-[#5C3A3E]">لا توجد بيانات كافية</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-[rgba(94,0,11,0.12)] bg-white p-4 space-y-2">
                   <h3 className="text-sm font-bold text-[#5E000B]">أكثر البنود اختياراً</h3>
                   <div className="text-xs space-y-1.5 tabular-nums-strict">
                     {summary.topSelectedItems.length ? (
@@ -689,7 +673,6 @@ export function AdminDashboard({
                       <tr className="bg-[#5E000B] text-white">
                         <th className="py-2 px-3">الحدث</th>
                         <th className="py-2 px-3">الجامعة</th>
-                        <th className="py-2 px-3">المحافظة</th>
                         <th className="py-2 px-3">الجهاز</th>
                         <th className="py-2 px-3">الوقت</th>
                       </tr>
@@ -699,7 +682,6 @@ export function AdminDashboard({
                         <tr key={ev.id} className={i % 2 === 0 ? 'bg-white' : 'bg-[#FDF5E6]/60'}>
                           <td className="py-2 px-3 font-bold text-[#960112]">{ev.eventType}</td>
                           <td className="py-2 px-3">{getUniversityById(ev.universityId).shortName}</td>
-                          <td className="py-2 px-3">{ev.governorate}</td>
                           <td className="py-2 px-3">{ev.deviceType}</td>
                           <td className="py-2 px-3 tabular-nums-strict">
                             {formatDateArabic(ev.createdAtMs)}
@@ -708,7 +690,7 @@ export function AdminDashboard({
                       ))}
                       {!summary.recentEvents.length && (
                         <tr>
-                          <td colSpan={5} className="py-4 text-center text-[#5C3A3E]">
+                          <td colSpan={4} className="py-4 text-center text-[#5C3A3E]">
                             لا توجد عمليات مسجلة ضمن هذه الفترة.
                           </td>
                         </tr>

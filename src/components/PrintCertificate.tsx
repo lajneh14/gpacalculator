@@ -129,7 +129,7 @@ export function PrintCertificate({
 
         <div className="pt-4 border-t border-[#5E000B]/15 flex items-center justify-between text-xs text-[#5C3A3E]">
           <span>
-            تاريخ الإصدار: {formatDateArabic(Date.now())} · المحافظة: {governorate || 'غير محدد'}
+            تاريخ الإصدار: {formatDateArabic(Date.now())}
           </span>
           <span>{config.disclaimerTitle}</span>
         </div>

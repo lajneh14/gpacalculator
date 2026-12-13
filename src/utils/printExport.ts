@@ -243,7 +243,7 @@ export async function downloadOfflinePrintableHtml(
         : ''
     }
     <div class="footer">
-      <span>تاريخ الإصدار: ${escapeHtml(generatedAt)} • المحافظة: ${escapeHtml(governorate || 'غير محدد')}</span>
+      <span>تاريخ الإصدار: ${escapeHtml(generatedAt)}</span>
       <span>${escapeHtml(config.disclaimerTitle)}</span>
     </div>
   </div>

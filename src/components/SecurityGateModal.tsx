@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   ShieldCheck,
-  MapPin,
   Laptop,
   Lock,
   LogOut,
@@ -98,18 +97,6 @@ export function SecurityGateModal({
   onExitPortal,
 }: SecurityGateModalProps) {
   const [telemetry] = useState<DeviceTelemetry>(() => collectDeviceTelemetry());
-  const [geoState, setGeoState] = useState<{
-    done: boolean;
-    status: 'granted' | 'denied' | 'unavailable' | 'skipped';
-    latitude?: number;
-    longitude?: number;
-    mapUrl?: string;
-    note: string;
-  }>({
-    done: false,
-    status: 'skipped',
-    note: 'بانتظار التحقق من الموقع الجغرافي للجلسة...',
-  });
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -139,48 +126,6 @@ export function SecurityGateModal({
     currentUser?.email?.toLowerCase().endsWith('@root.engvault')
   );
 
-  const requestLocation = () => {
-    if (!navigator.geolocation) {
-      setGeoState({
-        done: true,
-        status: 'unavailable',
-        note: 'المتصفح لا يدعم تحديد الموقع، يمكنك المتابعة بأمان.',
-      });
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setGeoState({
-          done: true,
-          status: 'granted',
-          latitude: lat,
-          longitude: lng,
-          mapUrl: `https://maps.google.com/?q=${lat},${lng}`,
-          note: 'تم تسجيل الموقع الجغرافي للجلسة بنجاح.',
-        });
-      },
-      (err) => {
-        const status = err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable';
-        setGeoState({
-          done: true,
-          status,
-          note:
-            status === 'denied'
-              ? 'تم رفض مشاركة الموقع — يُسمح بالمتابعة مع توثيق الحالة في السجل.'
-              : 'تعذر تحديد الموقع الجغرافي حالياً — يُسمح بالمتابعة مع توثيق الحالة.',
-        });
-      },
-      { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
-    );
-  };
-
-  useEffect(() => {
-    requestLocation();
-  }, []);
-
   useEffect(() => {
     if (portal !== 'root_vault') return;
     let active = true;
@@ -197,8 +142,9 @@ export function SecurityGateModal({
     };
   }, [portal]);
 
-  const activeGeoSnapshot = () =>
-    geoState.done ? geoState : { ...geoState, done: true, status: 'skipped' as const };
+  const activeGeoSnapshot = (): { status: 'skipped'; latitude?: number; longitude?: number; mapUrl?: string } => ({
+    status: 'skipped',
+  });
 
   // Verify existing root_vault user
   const verifyExistingRootUser = async (user: User) => {
@@ -421,7 +367,10 @@ export function SecurityGateModal({
   };
 
   // Verify Google-authenticated user for sys_ctrl
-  const verifySignedInGoogleUser = async (user: User, geoOverride?: typeof geoState) => {
+  const verifySignedInGoogleUser = async (
+    user: User,
+    geoOverride?: { status: 'skipped'; latitude?: number; longitude?: number; mapUrl?: string }
+  ) => {
     const activeGeo = geoOverride || activeGeoSnapshot();
     const email = (user.email || '').toLowerCase();
 
@@ -569,7 +518,6 @@ export function SecurityGateModal({
     try {
       const cred = await signInWithGooglePopup();
       const finalGeo = activeGeoSnapshot();
-      if (!geoState.done) setGeoState(finalGeo);
       await verifySignedInGoogleUser(cred.user, finalGeo);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.');
@@ -697,7 +645,7 @@ export function SecurityGateModal({
               <p className="text-xs text-[#5C3A3E]">
                 {portal === 'root_vault'
                   ? 'دخول خاص بالمالك عبر اسم المستخدم وكلمة المرور'
-                  : 'فحص بيئة الجهاز والموقع الجغرافي قبل منح الوصول للجلسة'}
+                  : 'توثيق بيئة الجهاز قبل منح الوصول للجلسة'}
               </p>
             </div>
           </div>
@@ -712,7 +660,7 @@ export function SecurityGateModal({
           </button>
         </div>
 
-        {/* Device & Geolocation telemetry */}
+        {/* Device telemetry */}
         <div className="eng-card-md p-4 space-y-3 text-xs">
           <div className="font-bold text-[#5E000B] flex items-center gap-2">
             <Laptop className="h-4 w-4 text-[#960112]" />
@@ -737,21 +685,6 @@ export function SecurityGateModal({
               <span className="text-[#5C3A3E]">المنطقة الزمنية:</span>{' '}
               <strong>{telemetry.timezone}</strong>
             </div>
-          </div>
-
-          <div className="pt-2 border-t border-[rgba(94,0,11,0.12)] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[#5C3A3E]">
-              <MapPin className="h-4 w-4 text-[#960112] shrink-0" />
-              <span>{geoState.note}</span>
-            </div>
-            <button
-              type="button"
-              onClick={requestLocation}
-              disabled={loading}
-              className="shrink-0 px-2.5 py-1.5 bg-white border border-[rgba(94,0,11,0.2)] rounded-md font-bold text-[#5E000B] hover:bg-[#FFF1D6] cursor-pointer"
-            >
-              تحديث الموقع
-            </button>
           </div>
         </div>
 

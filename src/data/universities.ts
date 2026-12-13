@@ -59,7 +59,7 @@ export const JORDAN_PUBLIC_UNIVERSITIES: UniversityProfile[] = [
     passThreshold: 2.0,
     warningThreshold: 2.0,
     supportsLetterInput: true,
-    supportsPercentInput: true,
+    supportsPercentInput: false,
     retakePolicyNote:
       'في جامعة العلوم والتكنولوجيا الأردنية (سلم 4.20)، عند إعادة المادة تُستبدل العلامة القديمة بالعلامة الجديدة في حساب المعدل التراكمي ولا تُحتسب ساعات المادة مرتين.',
     grades: [

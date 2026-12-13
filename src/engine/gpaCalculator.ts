@@ -96,13 +96,13 @@ export function mapPercentToUniversityPoints(university: UniversityProfile, perc
 
 function resolveCourseGrade(
   university: UniversityProfile,
-  inputFormat: InputFormat,
+  _inputFormat: InputFormat,
   symbol: string,
   percentStr: string,
   fieldPrefix: string,
   errors: ValidationIssue[]
 ): { value: number; label: string; isPassing: boolean } | null {
-  if (university.scaleType === 'percentage' || (university.supportsPercentInput && inputFormat === 'percentage')) {
+  if (university.scaleType === 'percentage') {
     const parsed = parseFlexibleNumber(percentStr);
     if (parsed === null) {
       errors.push({ field: fieldPrefix, message: 'يرجى إدخال العلامة المئوية (بين 35 و 100).' });
@@ -111,10 +111,6 @@ function resolveCourseGrade(
     if (parsed < 35 || parsed > 100) {
       errors.push({ field: fieldPrefix, message: 'العلامة المئوية يجب أن تكون بين 35 و 100.' });
       return null;
-    }
-    if (university.scaleType === 'points') {
-      const mapped = mapPercentToUniversityPoints(university, parsed);
-      return { value: mapped.points, label: `${mapped.symbol} (${toArabicDigits(parsed)}%)`, isPassing: mapped.isPassing };
     }
     return { value: parsed, label: `${toArabicDigits(parsed)}%`, isPassing: parsed >= 50 };
   }
@@ -154,12 +150,12 @@ export function computeCompletionRatio(state: CalculatorState, university: Unive
     totalSteps += state.courses.length;
     for (const c of state.courses) {
       const hasGrade =
-        university.scaleType === 'percentage' || (university.supportsPercentInput && state.inputFormat === 'percentage')
+        university.scaleType === 'percentage'
           ? parseFlexibleNumber(c.percentValue) !== null
           : Boolean(c.gradeSymbol);
       const hasRetakeGrade = !c.isRetake
         ? true
-        : university.scaleType === 'percentage' || (university.supportsPercentInput && state.inputFormat === 'percentage')
+        : university.scaleType === 'percentage'
         ? parseFlexibleNumber(c.oldPercentValue) !== null
         : Boolean(c.oldGradeSymbol);
       if (c.credits > 0 && hasGrade && hasRetakeGrade) completed += 1;
