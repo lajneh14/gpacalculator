@@ -1,0 +1,6 @@
+{
+  "name": "حاسبة المعدل الجامعي | لجنة كلية الهندسة - تشارك",
+  "description": "حاسبة المعدل الفصلي والتراكمي لطلبة جامعة العلوم والتكنولوجيا والجامعات الحكومية الأردنية بهوية لجنة كلية الهندسة والتجمع الشبابي تشارك.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

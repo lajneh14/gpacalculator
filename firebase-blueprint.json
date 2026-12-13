@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "CalculatorConfig": {
+      "title": "CalculatorConfig",
+      "description": "Live public configuration, branding copy, official links, and root-controlled layout settings.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 150 },
+        "subtitle": { "type": "string", "maxLength": 250 },
+        "disclaimerTitle": { "type": "string", "maxLength": 150 },
+        "disclaimerText": { "type": "string", "maxLength": 1500 },
+        "footerText": { "type": "string", "maxLength": 400 },
+        "sections": { "type": "object" },
+        "officialLinks": { "type": "array" },
+        "layout": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["siteName", "subtitle", "disclaimerTitle", "disclaimerText", "footerText", "sections", "officialLinks", "layout", "updatedAt", "updatedBy"]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Anonymous visitor interaction and GPA calculation telemetry event.",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string", "enum": ["visit", "calc_success", "calc_error", "print", "download_html"] },
+        "deviceType": { "type": "string", "enum": ["mobile", "tablet", "desktop"] },
+        "universityId": { "type": "string", "maxLength": 64 },
+        "governorate": { "type": "string", "maxLength": 64 },
+        "mode": { "type": "string", "maxLength": 64 },
+        "selectedItems": { "type": "array" },
+        "errorReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "deviceType", "universityId", "governorate", "mode", "selectedItems", "createdAt"]
+    },
+    "AnalyticsSnapshot": {
+      "title": "AnalyticsSnapshot",
+      "description": "Root-protected backup snapshot of analytics events and summary counters.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 160 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "eventCount": { "type": "number" },
+        "summary": { "type": "object" },
+        "events": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "reason", "eventCount", "summary", "events", "createdBy", "createdAt"]
+    },
+    "ConfigSnapshot": {
+      "title": "ConfigSnapshot",
+      "description": "Immutable automatic backup snapshot of CalculatorConfig created on every change.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 160 },
+        "config": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "config", "createdBy", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Admin and Super Admin role and status record keyed by verified lowercase email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "super_admin"] },
+        "status": { "type": "string", "enum": ["active", "frozen", "wiped"] },
+        "passcodeHash": { "type": "string", "maxLength": 128 },
+        "mustSetPasscode": { "type": "boolean" },
+        "sessionVersion": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "status", "passcodeHash", "mustSetPasscode", "sessionVersion", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RootAdminUser": {
+      "title": "RootAdminUser",
+      "description": "Isolated root owner record completely separated from standard admin accounts.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active"] },
+        "passcodeHash": { "type": "string", "maxLength": 128 },
+        "mustSetPasscode": { "type": "boolean" },
+        "sessionVersion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "status", "passcodeHash", "mustSetPasscode", "sessionVersion", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin or root action audit trail entry.",
+      "type": "object",
+      "properties": {
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["admin", "super_admin", "root_admin"] },
+        "action": { "type": "string", "maxLength": 120 },
+        "target": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorEmail", "actorRole", "action", "target", "details", "createdAt"]
+    },
+    "AccessLog": {
+      "title": "AccessLog",
+      "description": "Immutable security verification gate entry capturing device telemetry and geolocation status.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "portal": { "type": "string", "enum": ["sys_ctrl", "root_vault"] },
+        "outcome": { "type": "string", "enum": ["granted_admin", "granted_super", "granted_root", "denied_unauthorized", "frozen_blocked"] },
+        "deviceType": { "type": "string", "maxLength": 40 },
+        "os": { "type": "string", "maxLength": 80 },
+        "browser": { "type": "string", "maxLength": 80 },
+        "screenResolution": { "type": "string", "maxLength": 40 },
+        "timezone": { "type": "string", "maxLength": 80 },
+        "geoStatus": { "type": "string", "enum": ["granted", "denied", "unavailable", "skipped"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "mapUrl": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "uid", "portal", "outcome", "deviceType", "os", "browser", "screenResolution", "timezone", "geoStatus", "createdAt"]
+    },
+    "SystemMeta": {
+      "title": "SystemMeta",
+      "description": "System bootstrap and emergency lock state documents.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "adminsFrozen": { "type": "boolean" },
+        "globalSessionCutoff": { "type": "number" },
+        "initialized": { "type": "boolean" },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/CalculatorConfig" },
+      "description": "Live site configuration document (/config/calculator)."
+    },
+    "/analytics_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Public write-only analytics events readable by authenticated admins."
+    },
+    "/analytics_snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/AnalyticsSnapshot" },
+      "description": "Backup snapshots of analytics events readable/restorable by root_admin only."
+    },
+    "/config_snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/ConfigSnapshot" },
+      "description": "Immutable configuration snapshots created on every edit."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin and Super Admin accounts keyed by email."
+    },
+    "/root_admins_v2/{rootId}": {
+      "schema": { "$ref": "#/entities/RootAdminUser" },
+      "description": "Isolated hidden root owner accounts."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log for admin and super_admin changes."
+    },
+    "/admin_access_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AccessLog" },
+      "description": "Immutable security gate login and device/geolocation logs."
+    },
+    "/root_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log visible only to root_admin."
+    },
+    "/system_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SystemMeta" },
+      "description": "Bootstrap and emergency state control documents."
+    }
+  }
+}

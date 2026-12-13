@@ -1,0 +1,386 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection check doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Core Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(id) {
+      return id is string && id.size() >= 5 && id.size() <= 160 && id.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email;
+    }
+
+    function isOwnerEmail() {
+      return isVerifiedUser() && userEmail() == 'lajneh14@gmail.com';
+    }
+
+    function isRootAdmin() {
+      return isOwnerEmail() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/root_admins_v2/$(userEmail()))
+        && get(/databases/$(database)/documents/root_admins_v2/$(userEmail())).data.status == 'active'
+      );
+    }
+
+    function adminsNotFrozen() {
+      return !exists(/databases/$(database)/documents/system_meta/emergency_state)
+        || get(/databases/$(database)/documents/system_meta/emergency_state).data.adminsFrozen != true;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser()
+        && adminsNotFrozen()
+        && exists(/databases/$(database)/documents/admins/$(userEmail()))
+        && get(/databases/$(database)/documents/admins/$(userEmail())).data.role == 'super_admin'
+        && get(/databases/$(database)/documents/admins/$(userEmail())).data.status == 'active';
+    }
+
+    function isRegularAdmin() {
+      return isVerifiedUser()
+        && adminsNotFrozen()
+        && exists(/databases/$(database)/documents/admins/$(userEmail()))
+        && get(/databases/$(database)/documents/admins/$(userEmail())).data.role == 'admin'
+        && get(/databases/$(database)/documents/admins/$(userEmail())).data.status == 'active';
+    }
+
+    function isAnyActiveAdmin() {
+      return isRootAdmin() || isSuperAdmin() || isRegularAdmin();
+    }
+
+    // --- Validation Blueprints ---
+    function isValidConfig(data) {
+      return data.keys().hasAll([
+          'siteName', 'subtitle', 'disclaimerTitle', 'disclaimerText',
+          'footerText', 'sections', 'officialLinks', 'layout', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'siteName', 'subtitle', 'disclaimerTitle', 'disclaimerText',
+          'footerText', 'sections', 'officialLinks', 'layout', 'updatedAt', 'updatedBy'
+        ])
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 150
+        && data.subtitle is string && data.subtitle.size() <= 250
+        && data.disclaimerTitle is string && data.disclaimerTitle.size() <= 150
+        && data.disclaimerText is string && data.disclaimerText.size() <= 1500
+        && data.footerText is string && data.footerText.size() <= 400
+        && data.sections is map
+        && data.officialLinks is list && data.officialLinks.size() <= 25
+        && data.layout is map
+        && data.updatedBy is string && data.updatedBy.size() <= 160
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAnalyticsEvent(data) {
+      return data.keys().hasAll([
+          'eventType', 'deviceType', 'universityId', 'governorate', 'mode', 'selectedItems', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'eventType', 'deviceType', 'universityId', 'governorate', 'mode', 'selectedItems', 'errorReason', 'createdAt'
+        ])
+        && data.eventType in ['visit', 'calc_success', 'calc_error', 'print', 'download_html']
+        && data.deviceType in ['mobile', 'tablet', 'desktop']
+        && data.universityId is string && data.universityId.size() <= 64
+        && data.governorate is string && data.governorate.size() <= 64
+        && data.mode is string && data.mode.size() <= 64
+        && data.selectedItems is list && data.selectedItems.size() <= 20
+        && (data.selectedItems.size() == 0 || data.selectedItems[0] is string)
+        && (!('errorReason' in data) || (data.errorReason is string && data.errorReason.size() <= 200))
+        && data.createdAt == request.time;
+    }
+
+    function isValidAnalyticsSnapshot(data) {
+      return data.keys().hasAll(['label', 'reason', 'eventCount', 'summary', 'events', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['label', 'reason', 'eventCount', 'summary', 'events', 'createdBy', 'createdAt'])
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.reason is string && data.reason.size() <= 200
+        && data.eventCount is number && data.eventCount >= 0
+        && data.summary is map
+        && data.events is list && data.events.size() <= 500
+        && data.createdBy is string && data.createdBy.size() <= 160
+        && data.createdAt == request.time;
+    }
+
+    function isValidConfigSnapshot(data) {
+      return data.keys().hasAll(['label', 'config', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['label', 'config', 'createdBy', 'createdAt'])
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.config is map
+        && data.createdBy is string && data.createdBy.size() <= 160
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'status', 'passcodeHash',
+          'mustSetPasscode', 'sessionVersion', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'displayName', 'role', 'status', 'passcodeHash',
+          'mustSetPasscode', 'sessionVersion', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.role in ['admin', 'super_admin']
+        && data.status in ['active', 'frozen', 'wiped']
+        && data.passcodeHash is string && data.passcodeHash.size() <= 128
+        && data.mustSetPasscode is bool
+        && data.sessionVersion is number && data.sessionVersion >= 1
+        && data.createdBy is string && data.createdBy.size() <= 160
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRootAdminUser(data) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'status', 'passcodeHash',
+          'mustSetPasscode', 'sessionVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'displayName', 'status', 'passcodeHash',
+          'mustSetPasscode', 'sessionVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.status == 'active'
+        && data.passcodeHash is string && data.passcodeHash.size() <= 128
+        && data.mustSetPasscode is bool
+        && data.sessionVersion is number && data.sessionVersion >= 1
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorEmail', 'actorRole', 'action', 'target', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorEmail', 'actorRole', 'action', 'target', 'details', 'createdAt'])
+        && data.actorEmail is string && data.actorEmail.size() <= 160
+        && data.actorRole in ['admin', 'super_admin', 'root_admin']
+        && data.action is string && data.action.size() <= 120
+        && data.target is string && data.target.size() <= 160
+        && data.details is string && data.details.size() <= 1000
+        && data.createdAt == request.time;
+    }
+
+    function isValidAccessLog(data) {
+      return data.keys().hasAll([
+          'email', 'uid', 'portal', 'outcome', 'deviceType', 'os',
+          'browser', 'screenResolution', 'timezone', 'geoStatus', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'uid', 'portal', 'outcome', 'deviceType', 'os',
+          'browser', 'screenResolution', 'timezone', 'geoStatus',
+          'latitude', 'longitude', 'mapUrl', 'createdAt'
+        ])
+        && data.email is string && data.email.size() <= 160
+        && data.uid is string && data.uid.size() <= 128
+        && data.portal in ['sys_ctrl', 'root_vault']
+        && data.outcome in ['granted_admin', 'granted_super', 'granted_root', 'denied_unauthorized', 'frozen_blocked']
+        && data.deviceType is string && data.deviceType.size() <= 40
+        && data.os is string && data.os.size() <= 80
+        && data.browser is string && data.browser.size() <= 80
+        && data.screenResolution is string && data.screenResolution.size() <= 40
+        && data.timezone is string && data.timezone.size() <= 80
+        && data.geoStatus in ['granted', 'denied', 'unavailable', 'skipped']
+        && (!('latitude' in data) || data.latitude is number)
+        && (!('longitude' in data) || data.longitude is number)
+        && (!('mapUrl' in data) || (data.mapUrl is string && data.mapUrl.size() <= 200))
+        && data.createdAt == request.time;
+    }
+
+    function isValidSystemMeta(data) {
+      return data.keys().hasAll(['updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'maintenanceMode', 'maintenanceMessage', 'adminsFrozen',
+          'globalSessionCutoff', 'initialized', 'ownerEmail', 'updatedBy', 'updatedAt'
+        ])
+        && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
+        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500))
+        && (!('adminsFrozen' in data) || data.adminsFrozen is bool)
+        && (!('globalSessionCutoff' in data) || data.globalSessionCutoff is number)
+        && (!('initialized' in data) || data.initialized is bool)
+        && (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 160))
+        && data.updatedBy is string && data.updatedBy.size() <= 160
+        && data.updatedAt == request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId == 'calculator';
+      allow list: if false;
+      allow create: if isValidId(configId)
+        && configId == 'calculator'
+        && isValidConfig(incoming())
+        && (isRootAdmin() || isSuperAdmin());
+      allow update: if isValidId(configId)
+        && configId == 'calculator'
+        && isValidConfig(incoming())
+        && (
+          isRootAdmin()
+          || (
+            isSuperAdmin()
+            && !incoming().diff(existing()).affectedKeys().hasAny(['layout'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /analytics_events/{eventId} {
+      allow get: if isValidId(eventId) && isAnyActiveAdmin();
+      allow list: if isAnyActiveAdmin();
+      allow create: if isValidId(eventId) && isValidAnalyticsEvent(incoming());
+      allow update: if false;
+      allow delete: if isValidId(eventId) && (isRootAdmin() || isSuperAdmin());
+    }
+
+    match /analytics_snapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId) && isRootAdmin();
+      allow list: if isRootAdmin();
+      allow create: if isValidId(snapshotId)
+        && isValidAnalyticsSnapshot(incoming())
+        && (isRootAdmin() || isSuperAdmin());
+      allow update: if false;
+      allow delete: if isValidId(snapshotId) && isRootAdmin();
+    }
+
+    match /config_snapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId) && (isRootAdmin() || isSuperAdmin());
+      allow list: if isRootAdmin() || isSuperAdmin();
+      allow create: if isValidId(snapshotId)
+        && isValidConfigSnapshot(incoming())
+        && (isRootAdmin() || isSuperAdmin());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidEmailKey(adminId) && (
+        isRootAdmin()
+        || isSuperAdmin()
+        || (isVerifiedUser() && userEmail() == adminId)
+      );
+      allow list: if isRootAdmin() || isSuperAdmin();
+      allow create: if isValidEmailKey(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().email == adminId
+        && incoming().createdAt == request.time
+        && (isRootAdmin() || isSuperAdmin());
+      allow update: if isValidEmailKey(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().email == existing().email
+        && (
+          isRootAdmin()
+          || isSuperAdmin()
+          || (
+            isVerifiedUser()
+            && adminsNotFrozen()
+            && userEmail() == adminId
+            && existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['passcodeHash', 'mustSetPasscode', 'updatedAt'])
+            && incoming().mustSetPasscode == false
+          )
+        );
+      allow delete: if isValidEmailKey(adminId) && (isRootAdmin() || isSuperAdmin());
+    }
+
+    match /root_admins_v2/{rootId} {
+      allow get: if isValidEmailKey(rootId) && isRootAdmin();
+      allow list: if isRootAdmin();
+      allow create: if isValidEmailKey(rootId)
+        && isValidRootAdminUser(incoming())
+        && incoming().email == rootId
+        && incoming().createdAt == request.time
+        && isRootAdmin();
+      allow update: if isValidEmailKey(rootId)
+        && isValidRootAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().email == existing().email
+        && isRootAdmin();
+      allow delete: if isValidEmailKey(rootId) && isRootAdmin();
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow get: if isValidId(logId) && (isRootAdmin() || isSuperAdmin());
+      allow list: if isRootAdmin() || isSuperAdmin();
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming())
+        && (isRootAdmin() || isSuperAdmin());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /admin_access_logs/{logId} {
+      allow get: if isValidId(logId) && (isRootAdmin() || isSuperAdmin());
+      allow list: if isRootAdmin() || isSuperAdmin();
+      allow create: if isValidId(logId)
+        && isVerifiedUser()
+        && incoming().uid == request.auth.uid
+        && incoming().email == userEmail()
+        && isValidAccessLog(incoming());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /root_audit_logs/{logId} {
+      allow get: if isValidId(logId) && isRootAdmin();
+      allow list: if isRootAdmin();
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming())
+        && isRootAdmin();
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /system_meta/{metaId} {
+      allow get: if isValidId(metaId) && (
+        metaId == 'emergency_state'
+        || (metaId == 'bootstrap' && (isRootAdmin() || isSuperAdmin()))
+        || (metaId == 'root_bootstrap_v2' && isRootAdmin())
+      );
+      allow list: if isRootAdmin();
+      allow create: if isValidId(metaId)
+        && isValidSystemMeta(incoming())
+        && (
+          isRootAdmin()
+          || (metaId == 'bootstrap' && isSuperAdmin())
+        );
+      allow update: if isValidId(metaId)
+        && isValidSystemMeta(incoming())
+        && (
+          isRootAdmin()
+          || (metaId == 'bootstrap' && isSuperAdmin())
+        );
+      allow delete: if isValidId(metaId) && isRootAdmin();
+    }
+  }
+}

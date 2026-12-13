@@ -1,0 +1,302 @@
+@import "tailwindcss";
+
+:root {
+  --color-maroon: #960112;
+  --color-maroon-dark: #5E000B;
+  --color-gold: #FFA800;
+  --color-gold-soft: #FFF1D6;
+  --color-cream: #FFF9EF;
+  --color-surface: rgba(255, 255, 255, 0.95);
+  --color-surface-sub: #FDF5E6;
+  --color-text: #23080B;
+  --color-text-muted: #5C3A3E;
+  --color-border: rgba(94, 0, 11, 0.14);
+  --color-border-active: rgba(94, 0, 11, 0.28);
+  --color-error-text: #B40014;
+  --color-error-bg: #FFF0F1;
+  --color-success-text: #174E2B;
+  --color-success-bg: #EDF8F1;
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  direction: rtl;
+  font-family: 'Cairo', '29LT Bukra', Tahoma, Arial, sans-serif;
+  background-color: var(--color-cream);
+  color: var(--color-text);
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--color-cream);
+  color: var(--color-text);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums-strict {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Cards & Radii */
+.eng-card-lg {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  box-shadow: 0 2px 14px rgba(94, 0, 11, 0.05);
+}
+
+.eng-card-md {
+  background: var(--color-surface-sub);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.eng-btn-radius {
+  border-radius: 8px;
+}
+
+/* Header gradient + gold shimmer */
+.eng-header {
+  background: linear-gradient(135deg, #5E000B 0%, #960112 65%, #75010E 100%);
+  border-bottom: 3px solid #FFA800;
+  position: relative;
+  overflow: hidden;
+}
+
+.eng-header-shimmer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 168, 0, 0.08) 40%,
+    rgba(255, 224, 150, 0.24) 50%,
+    rgba(255, 168, 0, 0.08) 60%,
+    transparent 100%
+  );
+  transform: translateX(180%) skewX(-18deg);
+  animation: headerShimmer 11s var(--ease-smooth) infinite;
+  pointer-events: none;
+}
+
+@keyframes headerShimmer {
+  0%, 72% {
+    transform: translateX(180%) skewX(-18deg);
+    opacity: 0;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+/* Floating geometric shapes background */
+.eng-geo-bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.eng-float-shape {
+  position: absolute;
+  will-change: transform, opacity;
+}
+
+@keyframes floatSlow1 {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(-14px, -18px, 0) rotate(10deg); }
+}
+
+@keyframes floatSlow2 {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(45deg); }
+  50% { transform: translate3d(16px, -14px, 0) rotate(60deg); }
+}
+
+@keyframes floatSlow3 {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-10px, 16px, 0) scale(1.05); }
+}
+
+.shape-anim-1 { animation: floatSlow1 16s ease-in-out infinite; }
+.shape-anim-2 { animation: floatSlow2 19s ease-in-out infinite; }
+.shape-anim-3 { animation: floatSlow3 14s ease-in-out infinite; }
+.shape-anim-4 { animation: floatSlow1 22s ease-in-out infinite reverse; }
+.shape-anim-5 { animation: floatSlow2 17s ease-in-out infinite reverse; }
+.shape-anim-6 { animation: floatSlow3 20s ease-in-out infinite; }
+
+/* Page & card tilted watermarks */
+.eng-page-watermark {
+  position: fixed;
+  inset: -25%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.065;
+  transform: rotate(-18deg);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5rem;
+  align-items: center;
+  justify-items: center;
+  user-select: none;
+}
+
+.eng-card-watermark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.085;
+  transform: rotate(-18deg);
+  user-select: none;
+  z-index: 0;
+}
+
+/* Conditional question reveal */
+@keyframes revealSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.eng-reveal {
+  animation: revealSlideUp 270ms var(--ease-smooth) both;
+}
+
+/* Choice card tactile pop */
+@keyframes choiceSelectPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.975); }
+  100% { transform: scale(1); }
+}
+
+.eng-choice-card {
+  transition: transform 180ms var(--ease-smooth), border-color 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth), color 180ms var(--ease-smooth), box-shadow 180ms var(--ease-smooth);
+}
+
+.eng-choice-card-active {
+  animation: choiceSelectPop 180ms var(--ease-smooth);
+}
+
+/* Progress bar scaleX from right */
+.eng-progress-fill {
+  transform-origin: right center;
+  transition: transform 320ms var(--ease-smooth), background 320ms var(--ease-smooth);
+}
+
+/* Score gauge */
+.eng-gauge-fill {
+  transform-origin: right center;
+  transition: transform 620ms var(--ease-smooth);
+}
+
+/* Staggered breakdown items */
+.eng-breakdown-row {
+  animation: revealSlideUp 260ms var(--ease-smooth) both;
+}
+
+/* Smooth accordion via grid-template-rows */
+.eng-accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms var(--ease-smooth);
+}
+
+.eng-accordion-panel.is-open {
+  grid-template-rows: 1fr;
+}
+
+.eng-accordion-inner {
+  overflow: hidden;
+}
+
+.eng-accordion-chevron {
+  transition: transform 280ms var(--ease-smooth);
+}
+
+.eng-accordion-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* Footer logos gentle float */
+@keyframes footerFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.eng-footer-logo {
+  animation: footerFloat 5.5s ease-in-out infinite;
+  transition: transform 220ms var(--ease-smooth);
+}
+
+.eng-footer-logo:hover {
+  animation-play-state: paused;
+  transform: scale(1.03);
+}
+
+/* Scrollbar styling for horizontal university tabs on mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print Certificate Styling */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #23080B !important;
+  }
+
+  .no-print,
+  .eng-geo-bg,
+  .eng-page-watermark,
+  .eng-header-shimmer::after,
+  .eng-progress-wrapper {
+    display: none !important;
+  }
+
+  .print-certificate-root {
+    display: block !important;
+  }
+
+  .eng-card-watermark {
+    opacity: 0.11 !important;
+  }
+}
