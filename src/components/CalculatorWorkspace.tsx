@@ -452,11 +452,15 @@ export function CalculatorWorkspace({
           </button>
         </div>
 
-        <div className="space-y-2 sm:space-y-2.5">
+        <div className="space-y-2.5 sm:space-y-3">
           {state.courses.map((course, idx) => (
             <div
               key={course.id}
-              className="eng-reveal rounded-xl border border-[rgba(94,0,11,0.2)] bg-gradient-to-br from-[#FFFDF9] to-[#FBF0EC] p-2.5 sm:p-3.5 space-y-2"
+              className={`eng-reveal rounded-xl border p-2.5 sm:p-3.5 space-y-2 shadow-sm transition-colors ${
+                course.isRetake
+                  ? 'border-[#960112]/55 bg-gradient-to-br from-[#F2DCDA] to-[#E7C6C4] ring-1 ring-[#FFA800]/50'
+                  : 'border-[rgba(94,0,11,0.34)] bg-gradient-to-br from-[#EFE0DE] to-[#E5CCCA]'
+              }`}
             >
               {/* Row 1: Course Name + Compact Retake Toggle right next to it + Delete */}
               <div className="flex items-center gap-1.5 sm:gap-2">
@@ -468,7 +472,7 @@ export function CalculatorWorkspace({
                     handleCoursePatch(course.id, { name: e.target.value })
                   }
                   aria-label={`اسم المساق ${toArabicDigits(idx + 1)}`}
-                  className="flex-1 min-w-0 h-[36px] sm:h-[40px] px-2.5 sm:px-3 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm font-semibold text-[#23080B] focus:outline-none focus:border-[#960112]"
+                  className="flex-1 min-w-0 h-[36px] sm:h-[40px] px-2.5 sm:px-3 bg-white border border-[rgba(94,0,11,0.28)] eng-btn-radius text-xs sm:text-sm font-semibold text-[#23080B] focus:outline-none focus:border-[#960112]"
                 />
 
                 <button
@@ -481,7 +485,7 @@ export function CalculatorWorkspace({
                   className={`h-[36px] sm:h-[40px] px-2 sm:px-2.5 shrink-0 eng-btn-radius border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                     course.isRetake
                       ? 'bg-[#960112] text-white border-[#5E000B] shadow-xs'
-                      : 'bg-white text-[#5E000B] border-[rgba(94,0,11,0.22)] hover:bg-[#FFF1D6]'
+                      : 'bg-white text-[#5E000B] border-[rgba(94,0,11,0.28)] hover:bg-[#FFF1D6]'
                   }`}
                 >
                   <RefreshCw className="h-3 w-3 shrink-0" />
@@ -493,7 +497,7 @@ export function CalculatorWorkspace({
                   onClick={() => handleRemoveCourse(course.id)}
                   disabled={state.courses.length <= 1}
                   aria-label="حذف المساق"
-                  className="h-[36px] w-[36px] sm:h-[40px] sm:w-[40px] shrink-0 inline-flex items-center justify-center eng-btn-radius border border-[rgba(94,0,11,0.18)] bg-white text-[#B40014] hover:bg-[#FFF0F1] disabled:opacity-40 cursor-pointer transition-colors"
+                  className="h-[36px] w-[36px] sm:h-[40px] sm:w-[40px] shrink-0 inline-flex items-center justify-center eng-btn-radius border border-[rgba(94,0,11,0.26)] bg-white text-[#B40014] hover:bg-[#FFF0F1] disabled:opacity-40 cursor-pointer transition-colors"
                 >
                   <Trash2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </button>
@@ -502,7 +506,7 @@ export function CalculatorWorkspace({
               {/* Row 2: Grade/Mark & Credits always side-by-side */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] sm:text-[11px] font-semibold text-[#5C3A3E] mb-0.5">
+                  <label className="block text-[10px] sm:text-[11px] font-bold text-[#4A0810] mb-0.5">
                     {usePercentageField ? 'العلامة (%)' : 'المعدل / التقدير'}
                   </label>
                   {usePercentageField ? (
@@ -514,7 +518,7 @@ export function CalculatorWorkspace({
                       onChange={(e) =>
                         handleCoursePatch(course.id, { percentValue: e.target.value })
                       }
-                      className="w-full h-[36px] sm:h-[40px] px-2.5 sm:px-3 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm font-bold tabular-nums-strict text-[#23080B] focus:outline-none focus:border-[#960112]"
+                      className="w-full h-[36px] sm:h-[40px] px-2.5 sm:px-3 bg-white border border-[rgba(94,0,11,0.28)] eng-btn-radius text-xs sm:text-sm font-bold tabular-nums-strict text-[#23080B] focus:outline-none focus:border-[#960112]"
                     />
                   ) : (
                     <select
@@ -522,7 +526,7 @@ export function CalculatorWorkspace({
                       onChange={(e) =>
                         handleCoursePatch(course.id, { gradeSymbol: e.target.value })
                       }
-                      className="w-full h-[36px] sm:h-[40px] px-2 sm:px-2.5 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm font-bold text-[#5E000B] focus:outline-none focus:border-[#960112]"
+                      className="w-full h-[36px] sm:h-[40px] px-2 sm:px-2.5 bg-white border border-[rgba(94,0,11,0.28)] eng-btn-radius text-xs sm:text-sm font-bold text-[#5E000B] focus:outline-none focus:border-[#960112]"
                     >
                       {university.grades.map((g) => (
                         <option key={g.symbol} value={g.symbol}>
@@ -534,7 +538,7 @@ export function CalculatorWorkspace({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] sm:text-[11px] font-semibold text-[#5C3A3E] mb-0.5">
+                  <label className="block text-[10px] sm:text-[11px] font-bold text-[#4A0810] mb-0.5">
                     عدد الساعات
                   </label>
                   <select
@@ -542,7 +546,7 @@ export function CalculatorWorkspace({
                     onChange={(e) =>
                       handleCoursePatch(course.id, { credits: Number(e.target.value) })
                     }
-                    className="w-full h-[36px] sm:h-[40px] px-2 sm:px-2.5 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm font-bold tabular-nums-strict text-[#23080B] focus:outline-none focus:border-[#960112]"
+                    className="w-full h-[36px] sm:h-[40px] px-2 sm:px-2.5 bg-white border border-[rgba(94,0,11,0.28)] eng-btn-radius text-xs sm:text-sm font-bold tabular-nums-strict text-[#23080B] focus:outline-none focus:border-[#960112]"
                   >
                     {[1, 2, 3, 4, 5, 6].map((h) => (
                       <option key={h} value={h}>
@@ -555,8 +559,8 @@ export function CalculatorWorkspace({
 
               {/* Conditional Retake Old Grade input or semester note */}
               {course.isRetake && state.mode === 'cumulative_and_semester' && (
-                <div className="eng-reveal pt-2 border-t border-[rgba(94,0,11,0.12)] flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] sm:text-xs font-bold text-[#960112]">
+                <div className="eng-reveal pt-2 border-t border-[rgba(94,0,11,0.18)] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] sm:text-xs font-bold text-[#5E000B]">
                     التقدير السابق المستبدل:
                   </span>
                   {usePercentageField ? (
@@ -568,7 +572,7 @@ export function CalculatorWorkspace({
                       onChange={(e) =>
                         handleCoursePatch(course.id, { oldPercentValue: e.target.value })
                       }
-                      className="w-28 sm:w-36 h-[34px] sm:h-[38px] px-2.5 bg-white border border-[#FFA800] eng-btn-radius text-xs sm:text-sm font-bold tabular-nums-strict text-[#23080B] focus:outline-none focus:border-[#960112]"
+                      className="w-28 sm:w-36 h-[34px] sm:h-[38px] px-2.5 bg-white border border-[#960112]/45 eng-btn-radius text-xs sm:text-sm font-bold tabular-nums-strict text-[#23080B] focus:outline-none focus:border-[#960112]"
                     />
                   ) : (
                     <select
@@ -576,7 +580,7 @@ export function CalculatorWorkspace({
                       onChange={(e) =>
                         handleCoursePatch(course.id, { oldGradeSymbol: e.target.value })
                       }
-                      className="w-32 sm:w-40 h-[34px] sm:h-[38px] px-2 bg-white border border-[#FFA800] eng-btn-radius text-xs sm:text-sm font-bold text-[#5E000B] focus:outline-none focus:border-[#960112]"
+                      className="w-32 sm:w-40 h-[34px] sm:h-[38px] px-2 bg-white border border-[#960112]/45 eng-btn-radius text-xs sm:text-sm font-bold text-[#5E000B] focus:outline-none focus:border-[#960112]"
                     >
                       {university.grades.map((g) => (
                         <option key={g.symbol} value={g.symbol}>
@@ -589,7 +593,7 @@ export function CalculatorWorkspace({
               )}
 
               {course.isRetake && state.mode === 'semester_only' && (
-                <div className="eng-reveal pt-1.5 border-t border-[rgba(94,0,11,0.12)] text-[11px] font-semibold text-[#5C3A3E]">
+                <div className="eng-reveal pt-1.5 border-t border-[rgba(94,0,11,0.18)] text-[11px] font-bold text-[#4A0810]">
                   لحساب استبدال علامتها في التراكمي فعّل «أرغب بحساب المعدل التراكمي أيضاً» أعلاه.
                 </div>
               )}

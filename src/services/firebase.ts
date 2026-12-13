@@ -47,6 +47,9 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  if (import.meta.env.PROD) {
+    throw new Error('تعذر إتمام العملية؛ يرجى التحقق من الصلاحيات.');
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -70,10 +73,8 @@ export function handleFirestoreError(
 export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('تعذر الاتصال بخدمة قاعدة البيانات.');
-    }
+  } catch {
+    // Silent fallback when offline
   }
 }
 

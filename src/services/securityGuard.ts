@@ -40,13 +40,60 @@ export async function hashVaultPasscode(passcode: string): Promise<string> {
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Memory-only progressive brute-force limiter per portal
+const authFailures = new Map<string, { count: number; lockedUntilMs: number }>();
+
+export function getAuthLockoutRemainingSeconds(scope: string): number {
+  const entry = authFailures.get(scope);
+  if (!entry) return 0;
+  const remaining = entry.lockedUntilMs - Date.now();
+  return remaining > 0 ? Math.ceil(remaining / 1000) : 0;
+}
+
+export function recordFailedAuthAttempt(scope: string): number {
+  const prev = authFailures.get(scope) ?? { count: 0, lockedUntilMs: 0 };
+  const nextCount = prev.count + 1;
+  let lockMs = 0;
+  if (nextCount >= 8) lockMs = 120_000;
+  else if (nextCount >= 5) lockMs = 30_000;
+  authFailures.set(scope, {
+    count: nextCount,
+    lockedUntilMs: lockMs > 0 ? Date.now() + lockMs : 0,
+  });
+  return lockMs > 0 ? Math.ceil(lockMs / 1000) : 0;
+}
+
+export function resetAuthAttempts(scope: string): void {
+  authFailures.delete(scope);
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
 export function installRuntimeProtection(onDevToolsDetected: (detected: boolean) => void): () => void {
   const handleContextMenu = (e: MouseEvent) => {
-    e.preventDefault();
+    if (!isEditableTarget(e.target)) {
+      e.preventDefault();
+    }
   };
 
   const handleDragStart = (e: DragEvent) => {
     e.preventDefault();
+  };
+
+  const handleSelectStart = (e: Event) => {
+    if (!isEditableTarget(e.target)) {
+      e.preventDefault();
+    }
+  };
+
+  const handleCopyCut = (e: ClipboardEvent) => {
+    if (!isEditableTarget(e.target)) {
+      e.preventDefault();
+    }
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -55,7 +102,10 @@ export function installRuntimeProtection(onDevToolsDetected: (detected: boolean)
 
     if (
       key === 'F12' ||
-      (ctrlOrMeta && e.shiftKey && (key === 'I' || key === 'J' || key === 'C')) ||
+      (ctrlOrMeta &&
+        e.shiftKey &&
+        (key === 'I' || key === 'J' || key === 'C' || key === 'K' || key === 'E')) ||
+      (ctrlOrMeta && e.altKey && (key === 'I' || key === 'J' || key === 'C' || key === 'U')) ||
       (ctrlOrMeta && (key === 'U' || key === 'S'))
     ) {
       e.preventDefault();
@@ -63,19 +113,17 @@ export function installRuntimeProtection(onDevToolsDetected: (detected: boolean)
     }
   };
 
-  // Detect side-docked DevTools on desktop screens only
+  // Detect side/bottom-docked DevTools on standalone desktop windows
   const checkDevTools = () => {
-    const isDesktop = window.screen.width >= 1024 && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+    const isDesktop =
+      window.screen.width >= 1024 && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
     if (!isDesktop) {
       onDevToolsDetected(false);
       return;
     }
     const widthDiff = window.outerWidth - window.innerWidth;
     const heightDiff = window.outerHeight - window.innerHeight;
-    // Only trigger when window is not severely zoomed/iframe-nested with false positives:
-    // In AI Studio iframe, window.outerWidth belongs to top browser while innerWidth is iframe width!
-    // Check window.self === window.top so embedded preview iframes never false-trigger!
-    if (window.self === window.top && (widthDiff > 200 || heightDiff > 220)) {
+    if (window.self === window.top && (widthDiff > 180 || heightDiff > 200)) {
       onDevToolsDetected(true);
     } else {
       onDevToolsDetected(false);
@@ -84,14 +132,22 @@ export function installRuntimeProtection(onDevToolsDetected: (detected: boolean)
 
   document.addEventListener('contextmenu', handleContextMenu);
   document.addEventListener('dragstart', handleDragStart);
+  document.addEventListener('selectstart', handleSelectStart);
+  document.addEventListener('copy', handleCopyCut);
+  document.addEventListener('cut', handleCopyCut);
   document.addEventListener('keydown', handleKeyDown, true);
-  const intervalId = window.setInterval(checkDevTools, 1200);
+  window.addEventListener('resize', checkDevTools);
+  const intervalId = window.setInterval(checkDevTools, 1000);
   checkDevTools();
 
   return () => {
     document.removeEventListener('contextmenu', handleContextMenu);
     document.removeEventListener('dragstart', handleDragStart);
+    document.removeEventListener('selectstart', handleSelectStart);
+    document.removeEventListener('copy', handleCopyCut);
+    document.removeEventListener('cut', handleCopyCut);
     document.removeEventListener('keydown', handleKeyDown, true);
+    window.removeEventListener('resize', checkDevTools);
     window.clearInterval(intervalId);
   };
 }

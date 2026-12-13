@@ -31,7 +31,13 @@ import {
   signInStaffCredentials,
   signOutFirebase,
 } from '../services/firebase';
-import { collectDeviceTelemetry, DeviceTelemetry } from '../services/securityGuard';
+import {
+  collectDeviceTelemetry,
+  DeviceTelemetry,
+  getAuthLockoutRemainingSeconds,
+  recordFailedAuthAttempt,
+  resetAuthAttempts,
+} from '../services/securityGuard';
 import { PasswordInput } from './PasswordInput';
 
 export type PortalMode = 'sys_ctrl' | 'root_vault';
@@ -78,6 +84,9 @@ function mapAuthError(err: unknown): string {
   }
   if (code.includes('too-many-requests') || msg.includes('too-many-requests')) {
     return 'تم إيقاف المحاولات مؤقتاً لكثرة المحاولات الخاطئة؛ انتظر قليلاً ثم أعد المحاولة.';
+  }
+  if (msg.startsWith('{') || msg.includes('@root.engvault') || msg.includes('@staff.engvault')) {
+    return 'تعذر التحقق من بيانات الدخول.';
   }
   return msg || 'تعذر التحقق من بيانات الدخول.';
 }
@@ -277,6 +286,12 @@ export function SecurityGateModal({
   const handleRootPasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    const waitSec = getAuthLockoutRemainingSeconds('root_vault');
+    if (waitSec > 0) {
+      setErrorMsg(`تم إيقاف المحاولات مؤقتاً؛ يرجى الانتظار ${waitSec} ثانية قبل المحاولة مجدداً.`);
+      return;
+    }
+
     const cleanUser = rootUsername.trim().toLowerCase();
 
     if (!STAFF_USERNAME_PATTERN.test(cleanUser)) {
@@ -291,9 +306,15 @@ export function SecurityGateModal({
     setLoading(true);
     try {
       const cred = await signInRootOwnerCredentials(cleanUser, rootPassword);
+      resetAuthAttempts('root_vault');
       await verifyExistingRootUser(cred.user, 'root_vault');
     } catch (err) {
-      setErrorMsg(mapAuthError(err));
+      const lockSec = recordFailedAuthAttempt('root_vault');
+      setErrorMsg(
+        lockSec > 0
+          ? `تم قفل الدخول مؤقتاً لمدة ${lockSec} ثانية بسبب تكرار المحاولات الخاطئة.`
+          : mapAuthError(err)
+      );
       setLoading(false);
     }
   };
@@ -393,6 +414,12 @@ export function SecurityGateModal({
   const handleStaffLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    const waitSec = getAuthLockoutRemainingSeconds('sys_ctrl');
+    if (waitSec > 0) {
+      setErrorMsg(`تم إيقاف المحاولات مؤقتاً؛ يرجى الانتظار ${waitSec} ثانية قبل المحاولة مجدداً.`);
+      return;
+    }
+
     const cleanUser = staffUsername.trim().toLowerCase();
 
     if (!STAFF_USERNAME_PATTERN.test(cleanUser)) {
@@ -408,15 +435,26 @@ export function SecurityGateModal({
     try {
       const lookup = await fetchStaffLookupAuthEmail(cleanUser);
       if (!lookup) {
-        setErrorMsg('اسم المستخدم أو كلمة المرور غير صحيحة.');
+        const lockSec = recordFailedAuthAttempt('sys_ctrl');
+        setErrorMsg(
+          lockSec > 0
+            ? `تم قفل الدخول مؤقتاً لمدة ${lockSec} ثانية بسبب تكرار المحاولات الخاطئة.`
+            : 'اسم المستخدم أو كلمة المرور غير صحيحة.'
+        );
         setLoading(false);
         return;
       }
 
       const cred = await signInStaffCredentials(lookup.authEmail, staffPassword);
+      resetAuthAttempts('sys_ctrl');
       await verifySignedInStaffUser(cred.user, cleanUser);
     } catch (err) {
-      setErrorMsg(mapAuthError(err));
+      const lockSec = recordFailedAuthAttempt('sys_ctrl');
+      setErrorMsg(
+        lockSec > 0
+          ? `تم قفل الدخول مؤقتاً لمدة ${lockSec} ثانية بسبب تكرار المحاولات الخاطئة.`
+          : mapAuthError(err)
+      );
       setLoading(false);
     }
   };

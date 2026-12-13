@@ -54,6 +54,7 @@ export function normalizeBrandLogoUrl(url?: string): string {
   if (
     url.includes('tasharak-logo-color') ||
     url.includes('WhatsApp_Image_2026-12-14') ||
+    url.includes('dbef3ec4') ||
     url.includes('tasharak-logo')
   ) {
     return BRAND_LOGOS.tasharak;
