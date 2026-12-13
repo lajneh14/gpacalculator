@@ -43,16 +43,16 @@ service cloud.firestore {
       return request.auth.token.email;
     }
 
-    function isOwnerEmail() {
-      return isVerifiedUser() && userEmail() == 'lajneh14@gmail.com';
+    function isRootAuthUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('^[a-zA-Z0-9._-]+@root\\.engvault$');
     }
 
     function isRootAdmin() {
-      return isOwnerEmail() || (
-        isVerifiedUser()
-        && exists(/databases/$(database)/documents/root_admins_v2/$(userEmail()))
-        && get(/databases/$(database)/documents/root_admins_v2/$(userEmail())).data.status == 'active'
-      );
+      return isRootAuthUser()
+        && exists(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid))
+        && get(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid)).data.status == 'active';
     }
 
     function adminsNotFrozen() {
@@ -60,12 +60,20 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/system_meta/emergency_state).data.adminsFrozen != true;
     }
 
-    function isSuperAdmin() {
+    function isBootstrappedSuperOwner() {
       return isVerifiedUser()
+        && adminsNotFrozen()
+        && userEmail() == 'lajneh14@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperOwner() || (
+        isVerifiedUser()
         && adminsNotFrozen()
         && exists(/databases/$(database)/documents/admins/$(userEmail()))
         && get(/databases/$(database)/documents/admins/$(userEmail())).data.role == 'super_admin'
-        && get(/databases/$(database)/documents/admins/$(userEmail())).data.status == 'active';
+        && get(/databases/$(database)/documents/admins/$(userEmail())).data.status == 'active'
+      );
     }
 
     function isRegularAdmin() {
@@ -163,13 +171,15 @@ service cloud.firestore {
 
     function isValidRootAdminUser(data) {
       return data.keys().hasAll([
-          'email', 'displayName', 'status', 'passcodeHash',
+          'uid', 'username', 'email', 'displayName', 'status', 'passcodeHash',
           'mustSetPasscode', 'sessionVersion', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'email', 'displayName', 'status', 'passcodeHash',
+          'uid', 'username', 'email', 'displayName', 'status', 'passcodeHash',
           'mustSetPasscode', 'sessionVersion', 'createdAt', 'updatedAt'
         ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
         && data.displayName is string && data.displayName.size() <= 120
         && data.status == 'active'
@@ -314,19 +324,30 @@ service cloud.firestore {
     }
 
     match /root_admins_v2/{rootId} {
-      allow get: if isValidEmailKey(rootId) && isRootAdmin();
+      allow get: if isValidId(rootId) && (
+        isRootAdmin()
+        || (isRootAuthUser() && rootId == request.auth.uid)
+      );
       allow list: if isRootAdmin();
-      allow create: if isValidEmailKey(rootId)
+      allow create: if isValidId(rootId)
         && isValidRootAdminUser(incoming())
-        && incoming().email == rootId
+        && incoming().uid == rootId
         && incoming().createdAt == request.time
-        && isRootAdmin();
-      allow update: if isValidEmailKey(rootId)
+        && (
+          isRootAdmin()
+          || (
+            isRootAuthUser()
+            && rootId == request.auth.uid
+            && !exists(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
+            && existsAfter(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
+          )
+        );
+      allow update: if isValidId(rootId)
         && isValidRootAdminUser(incoming())
         && incoming().createdAt == existing().createdAt
-        && incoming().email == existing().email
+        && incoming().uid == existing().uid
         && isRootAdmin();
-      allow delete: if isValidEmailKey(rootId) && isRootAdmin();
+      allow delete: if isValidId(rootId) && isRootAdmin();
     }
 
     match /admin_audit_logs/{logId} {
@@ -343,7 +364,7 @@ service cloud.firestore {
       allow get: if isValidId(logId) && (isRootAdmin() || isSuperAdmin());
       allow list: if isRootAdmin() || isSuperAdmin();
       allow create: if isValidId(logId)
-        && isVerifiedUser()
+        && (isVerifiedUser() || isRootAuthUser())
         && incoming().uid == request.auth.uid
         && incoming().email == userEmail()
         && isValidAccessLog(incoming());
@@ -364,8 +385,8 @@ service cloud.firestore {
     match /system_meta/{metaId} {
       allow get: if isValidId(metaId) && (
         metaId == 'emergency_state'
+        || metaId == 'root_bootstrap_v2'
         || (metaId == 'bootstrap' && (isRootAdmin() || isSuperAdmin()))
-        || (metaId == 'root_bootstrap_v2' && isRootAdmin())
       );
       allow list: if isRootAdmin();
       allow create: if isValidId(metaId)
@@ -373,6 +394,12 @@ service cloud.firestore {
         && (
           isRootAdmin()
           || (metaId == 'bootstrap' && isSuperAdmin())
+          || (
+            metaId == 'root_bootstrap_v2'
+            && isRootAuthUser()
+            && !exists(/databases/$(database)/documents/system_meta/root_bootstrap_v2)
+            && existsAfter(/databases/$(database)/documents/root_admins_v2/$(request.auth.uid))
+          )
         );
       allow update: if isValidId(metaId)
         && isValidSystemMeta(incoming())

@@ -386,6 +386,7 @@ function MainApp() {
         session={verifiedSession}
         config={config}
         onConfigUpdated={setConfig}
+        onSessionCleared={() => setVerifiedSession(null)}
         onExitPortal={exitPortal}
       />
     );

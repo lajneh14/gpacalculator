@@ -59,16 +59,16 @@ import {
   fetchAuditLogs,
   fetchConfigSnapshots,
   fetchEmergencyState,
+  logRootPasswordChange,
   normalizeUrl,
   restoreAnalyticsSnapshot,
   resetRootBootstrap,
   saveConfigWithSnapshot,
   saveEmergencyState,
   updateAdminStatusOrSession,
-  updateRootPasscode,
   upsertAdminAccount,
 } from '../services/dbService';
-import { signOutFirebase } from '../services/firebase';
+import { changeCurrentRootPassword, signOutFirebase } from '../services/firebase';
 import { hashVaultPasscode } from '../services/securityGuard';
 import { formatDateArabic, toArabicDigits } from '../utils/arabicNumbers';
 import { VerifiedAdminSession } from './SecurityGateModal';
@@ -77,6 +77,7 @@ interface AdminDashboardProps {
   session: VerifiedAdminSession;
   config: CalculatorSiteConfig;
   onConfigUpdated: (nextConfig: CalculatorSiteConfig) => void;
+  onSessionCleared: () => void;
   onExitPortal: () => void;
 }
 
@@ -97,6 +98,7 @@ export function AdminDashboard({
   session,
   config,
   onConfigUpdated,
+  onSessionCleared,
   onExitPortal,
 }: AdminDashboardProps) {
   const isRoot = session.role === 'root_admin';
@@ -139,8 +141,10 @@ export function AdminDashboard({
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<'admin' | 'super_admin'>('admin');
   const [newAdminPass, setNewAdminPass] = useState('');
+  const [myCurrentPassword, setMyCurrentPassword] = useState('');
   const [myNewPasscode, setMyNewPasscode] = useState('');
-  const [rootNewPasscode, setRootNewPasscode] = useState('');
+  const [rootCurrentPassword, setRootCurrentPassword] = useState('');
+  const [rootNewPassword, setRootNewPassword] = useState('');
 
   useEffect(() => {
     setDraftConfig(config);
@@ -328,6 +332,7 @@ export function AdminDashboard({
 
   const handleSignOut = async () => {
     await signOutFirebase();
+    onSessionCleared();
     onExitPortal();
   };
 
@@ -386,7 +391,7 @@ export function AdminDashboard({
                   : 'لوحة التحليلات العامة — أدمن'}
               </h1>
               <p className="text-xs text-[#FFF1D6]">
-                {session.displayName} · {session.email}
+                {session.displayName} · {session.username || session.email}
               </p>
             </div>
           </div>
@@ -1321,12 +1326,18 @@ export function AdminDashboard({
                     notify('err', 'الرمز يجب أن يكون 6 خانات على الأقل.');
                     return;
                   }
+                  if (isRoot && !myCurrentPassword) {
+                    notify('err', 'يرجى إدخال كلمة المرور الحالية للمالك.');
+                    return;
+                  }
                   setBusy(true);
                   try {
-                    const hashed = await hashVaultPasscode(myNewPasscode.trim());
                     if (isRoot) {
-                      await updateRootPasscode(session.email, hashed, false);
+                      await changeCurrentRootPassword(myCurrentPassword, myNewPasscode.trim());
+                      await logRootPasswordChange(session.username || session.email);
+                      setMyCurrentPassword('');
                     } else {
+                      const hashed = await hashVaultPasscode(myNewPasscode.trim());
                       await updateAdminStatusOrSession(
                         session.email,
                         { passcodeHash: hashed, mustSetPasscode: false },
@@ -1338,7 +1349,10 @@ export function AdminDashboard({
                     setMyNewPasscode('');
                     notify('ok', 'تم تحديث كلمة المرور بنجاح.');
                   } catch (err) {
-                    notify('err', err instanceof Error ? err.message : 'تعذر التحديث.');
+                    notify(
+                      'err',
+                      err instanceof Error ? err.message : 'تعذر التحديث، تحقق من كلمة المرور الحالية.'
+                    );
                   } finally {
                     setBusy(false);
                   }
@@ -1346,8 +1360,19 @@ export function AdminDashboard({
                 className="eng-card-md p-4 space-y-3"
               >
                 <h3 className="text-sm font-bold text-[#5E000B]">تغيير كلمة مرورك الحالية</h3>
+                {isRoot && (
+                  <input
+                    type="password"
+                    required
+                    value={myCurrentPassword}
+                    onChange={(e) => setMyCurrentPassword(e.target.value)}
+                    placeholder="كلمة المرور الحالية"
+                    className="w-full min-h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.18)] rounded-lg text-sm"
+                  />
+                )}
                 <input
                   type="password"
+                  required
                   value={myNewPasscode}
                   onChange={(e) => setMyNewPasscode(e.target.value)}
                   placeholder="كلمة مرور جديدة (6+ خانات)"
@@ -1516,23 +1541,50 @@ export function AdminDashboard({
 
                   <input
                     type="password"
-                    value={rootNewPasscode}
-                    onChange={(e) => setRootNewPasscode(e.target.value)}
+                    value={rootCurrentPassword}
+                    onChange={(e) => setRootCurrentPassword(e.target.value)}
+                    placeholder="كلمة المرور الحالية"
+                    className="min-h-[40px] px-3 bg-white border border-[rgba(94,0,11,0.18)] rounded-lg text-xs"
+                  />
+
+                  <input
+                    type="password"
+                    value={rootNewPassword}
+                    onChange={(e) => setRootNewPassword(e.target.value)}
                     placeholder="كلمة مرور جديدة للمالك (6+ خانات)"
                     className="min-h-[40px] px-3 bg-white border border-[rgba(94,0,11,0.18)] rounded-lg text-xs"
                   />
 
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={async () => {
-                      if (rootNewPasscode.trim().length < 6) {
-                        notify('err', 'الرمز يجب أن يكون 6 خانات على الأقل.');
+                      if (!rootCurrentPassword) {
+                        notify('err', 'يرجى إدخال كلمة المرور الحالية أولاً.');
                         return;
                       }
-                      const hashed = await hashVaultPasscode(rootNewPasscode.trim());
-                      await updateRootPasscode(session.email, hashed, false);
-                      setRootNewPasscode('');
-                      notify('ok', 'تم تحديث كلمة مرور المالك.');
+                      if (rootNewPassword.trim().length < 6) {
+                        notify('err', 'كلمة المرور الجديدة يجب أن تكون 6 خانات على الأقل.');
+                        return;
+                      }
+                      setBusy(true);
+                      try {
+                        await changeCurrentRootPassword(rootCurrentPassword, rootNewPassword.trim());
+                        await logRootPasswordChange(session.username || session.email);
+                        setRootCurrentPassword('');
+                        setRootNewPassword('');
+                        await loadGovernanceData();
+                        notify('ok', 'تم تحديث كلمة مرور المالك بنجاح.');
+                      } catch (err) {
+                        notify(
+                          'err',
+                          err instanceof Error
+                            ? err.message
+                            : 'تعذر التحديث؛ تأكد من صحة كلمة المرور الحالية.'
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
                     }}
                     className="min-h-[40px] px-3.5 bg-[#960112] text-white eng-btn-radius text-xs font-bold cursor-pointer"
                   >
@@ -1541,9 +1593,20 @@ export function AdminDashboard({
 
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={async () => {
-                      await resetRootBootstrap(session.email);
-                      notify('ok', 'تم تصفير تهيئة حساب المالك بنجاح؛ سيُطلب تعيين رمز جديد عند الدخول القادم.');
+                      setBusy(true);
+                      try {
+                        await resetRootBootstrap(session.uid, session.username || session.email);
+                        await signOutFirebase();
+                        onSessionCleared();
+                      } catch (err) {
+                        notify(
+                          'err',
+                          err instanceof Error ? err.message : 'تعذر تصفير تهيئة المالك.'
+                        );
+                        setBusy(false);
+                      }
                     }}
                     className="min-h-[40px] px-3.5 bg-[#FFF0F1] border border-[#B40014]/25 text-[#B40014] eng-btn-radius text-xs font-bold cursor-pointer"
                   >

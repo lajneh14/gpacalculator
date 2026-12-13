@@ -84,6 +84,8 @@
       "description": "Isolated root owner record completely separated from standard admin accounts.",
       "type": "object",
       "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
         "email": { "type": "string", "maxLength": 160 },
         "displayName": { "type": "string", "maxLength": 120 },
         "status": { "type": "string", "enum": ["active"] },
@@ -93,7 +95,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["email", "displayName", "status", "passcodeHash", "mustSetPasscode", "sessionVersion", "createdAt", "updatedAt"]
+      "required": ["uid", "username", "email", "displayName", "status", "passcodeHash", "mustSetPasscode", "sessionVersion", "createdAt", "updatedAt"]
     },
     "AuditLog": {
       "title": "AuditLog",

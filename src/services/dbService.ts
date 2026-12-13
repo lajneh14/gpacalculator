@@ -33,6 +33,8 @@ export interface AdminAccountRecord {
 }
 
 export interface RootAdminRecord {
+  uid: string;
+  username: string;
   email: string;
   displayName: string;
   status: 'active';
@@ -195,55 +197,124 @@ export async function fetchAdminRecord(email: string): Promise<AdminAccountRecor
   }
 }
 
-export async function fetchOrBootstrapRootAdmin(email: string, displayName: string): Promise<RootAdminRecord | null> {
+export async function ensureBootstrappedSuperAdmin(
+  email: string,
+  displayName: string
+): Promise<AdminAccountRecord> {
   const cleanEmail = email.trim().toLowerCase();
-  const path = `root_admins_v2/${cleanEmail}`;
+  const existing = await fetchAdminRecord(cleanEmail);
+  if (existing) return existing;
+
+  const ref = doc(db, 'admins', cleanEmail);
   try {
-    const snap = await getDoc(doc(db, 'root_admins_v2', cleanEmail));
-    if (snap.exists()) {
-      const d = snap.data();
-      return {
-        email: String(d.email),
-        displayName: String(d.displayName || displayName || cleanEmail),
-        status: 'active',
-        passcodeHash: String(d.passcodeHash || ''),
-        mustSetPasscode: Boolean(d.mustSetPasscode),
-        sessionVersion: Number(d.sessionVersion || 1),
-        createdAtMs: toMs(d.createdAt),
-        updatedAtMs: toMs(d.updatedAt),
-      };
-    }
-    if (cleanEmail === OWNER_EMAIL) {
-      await setDoc(doc(db, 'root_admins_v2', cleanEmail), {
-        email: cleanEmail,
-        displayName: (displayName || 'المالك الرئيسي').slice(0, 120),
-        status: 'active',
-        passcodeHash: '',
-        mustSetPasscode: true,
-        sessionVersion: 1,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await setDoc(doc(db, 'system_meta', 'root_bootstrap_v2'), {
-        initialized: true,
-        ownerEmail: cleanEmail,
-        updatedBy: cleanEmail,
-        updatedAt: serverTimestamp(),
-      });
-      return {
-        email: cleanEmail,
-        displayName: displayName || 'المالك الرئيسي',
-        status: 'active',
-        passcodeHash: '',
-        mustSetPasscode: true,
-        sessionVersion: 1,
-        createdAtMs: Date.now(),
-        updatedAtMs: Date.now(),
-      };
-    }
-    return null;
+    await setDoc(ref, {
+      email: cleanEmail,
+      displayName: (displayName || 'المشرف العام').slice(0, 120),
+      role: 'super_admin',
+      status: 'active',
+      passcodeHash: '',
+      mustSetPasscode: true,
+      sessionVersion: 1,
+      createdBy: cleanEmail,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      email: cleanEmail,
+      displayName: displayName || 'المشرف العام',
+      role: 'super_admin',
+      status: 'active',
+      passcodeHash: '',
+      mustSetPasscode: true,
+      sessionVersion: 1,
+      createdBy: cleanEmail,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `admins/${cleanEmail}`);
+  }
+}
+
+export async function fetchRootBootstrapInitialized(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'system_meta', 'root_bootstrap_v2'));
+    return snap.exists() && Boolean(snap.data()?.initialized);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'system_meta/root_bootstrap_v2');
+  }
+}
+
+export async function fetchRootAdminByUid(uid: string): Promise<RootAdminRecord | null> {
+  const cleanUid = uid.trim();
+  const path = `root_admins_v2/${cleanUid}`;
+  try {
+    const snap = await getDoc(doc(db, 'root_admins_v2', cleanUid));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      uid: String(d.uid || cleanUid),
+      username: String(d.username || ''),
+      email: String(d.email || ''),
+      displayName: String(d.displayName || d.username || 'المالك الرئيسي'),
+      status: 'active',
+      passcodeHash: String(d.passcodeHash || ''),
+      mustSetPasscode: Boolean(d.mustSetPasscode),
+      sessionVersion: Number(d.sessionVersion || 1),
+      createdAtMs: toMs(d.createdAt),
+      updatedAtMs: toMs(d.updatedAt),
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function claimRootVaultAccount(
+  uid: string,
+  username: string,
+  email: string,
+  displayName: string
+): Promise<RootAdminRecord> {
+  const cleanUid = uid.trim();
+  const cleanUsername = username.trim().toLowerCase();
+  const cleanEmail = email.trim().toLowerCase();
+  const safeDisplay = (displayName || cleanUsername || 'المالك الرئيسي').trim().slice(0, 120);
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'root_admins_v2', cleanUid), {
+      uid: cleanUid,
+      username: cleanUsername.slice(0, 64),
+      email: cleanEmail.slice(0, 160),
+      displayName: safeDisplay,
+      status: 'active',
+      passcodeHash: '',
+      mustSetPasscode: false,
+      sessionVersion: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'system_meta', 'root_bootstrap_v2'), {
+      initialized: true,
+      updatedBy: cleanUsername.slice(0, 160),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    return {
+      uid: cleanUid,
+      username: cleanUsername,
+      email: cleanEmail,
+      displayName: safeDisplay,
+      status: 'active',
+      passcodeHash: '',
+      mustSetPasscode: false,
+      sessionVersion: 1,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `root_admins_v2/${cleanUid}`);
   }
 }
 
@@ -599,35 +670,30 @@ export async function deleteAdminAccount(
   }
 }
 
-export async function updateRootPasscode(
-  email: string,
-  passcodeHash: string,
-  mustSetPasscode: boolean
-): Promise<void> {
-  const cleanEmail = email.trim().toLowerCase();
-  try {
-    await updateDoc(doc(db, 'root_admins_v2', cleanEmail), {
-      passcodeHash,
-      mustSetPasscode,
-      updatedAt: serverTimestamp(),
-    });
-    await writeAuditLog('root_audit_logs', {
-      actorEmail: cleanEmail,
-      actorRole: 'root_admin',
-      action: mustSetPasscode ? 'تصفير تهيئة حساب المالك' : 'تحديث رمز أمان المالك',
-      target: `root_admins_v2/${cleanEmail}`,
-      details: mustSetPasscode ? 'تم تصفير تهيئة الحساب لإعادة الضبط.' : 'تم تحديث رمز الدخول السري للمالك.',
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `root_admins_v2/${cleanEmail}`);
-  }
+export async function logRootPasswordChange(actorLabel: string): Promise<void> {
+  await writeAuditLog('root_audit_logs', {
+    actorEmail: actorLabel.slice(0, 160),
+    actorRole: 'root_admin',
+    action: 'تغيير كلمة مرور حساب المالك',
+    target: 'root_vault_auth',
+    details: 'تم تحديث كلمة المرور الأساسية لحساب المالك.',
+  });
 }
 
-export async function resetRootBootstrap(actorEmail: string): Promise<void> {
-  const cleanEmail = actorEmail.trim().toLowerCase();
+export async function resetRootBootstrap(uid: string, actorLabel: string): Promise<void> {
+  const cleanUid = uid.trim();
   try {
-    await deleteDoc(doc(db, 'system_meta', 'root_bootstrap_v2'));
-    await updateRootPasscode(cleanEmail, '', true);
+    await writeAuditLog('root_audit_logs', {
+      actorEmail: actorLabel.slice(0, 160),
+      actorRole: 'root_admin',
+      action: 'تصفير تهيئة حساب المالك',
+      target: `root_admins_v2/${cleanUid}`,
+      details: 'تم تصفير تهيئة حساب المالك لإتاحة إعداد اسم مستخدم وكلمة مرور جديدة.',
+    });
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'system_meta', 'root_bootstrap_v2'));
+    batch.delete(doc(db, 'root_admins_v2', cleanUid));
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, 'system_meta/root_bootstrap_v2');
   }

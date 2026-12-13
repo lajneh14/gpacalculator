@@ -9,21 +9,30 @@ import {
   AlertTriangle,
   ArrowRight,
   KeyRound,
+  UserCheck,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
   AdminAccountRecord,
+  claimRootVaultAccount,
   EmergencyState,
+  ensureBootstrappedSuperAdmin,
   fetchAdminRecord,
   fetchEmergencyState,
-  fetchOrBootstrapRootAdmin,
+  fetchRootAdminByUid,
+  fetchRootBootstrapInitialized,
   logPortalAccess,
   OWNER_EMAIL,
   RootAdminRecord,
   updateAdminStatusOrSession,
-  updateRootPasscode,
 } from '../services/dbService';
-import { signInWithGooglePopup, signOutFirebase } from '../services/firebase';
+import {
+  formatRootUsernameAsEmail,
+  registerRootOwnerCredentials,
+  signInRootOwnerCredentials,
+  signInWithGooglePopup,
+  signOutFirebase,
+} from '../services/firebase';
 import {
   collectDeviceTelemetry,
   DeviceTelemetry,
@@ -36,6 +45,7 @@ export interface VerifiedAdminSession {
   portal: PortalMode;
   role: 'admin' | 'super_admin' | 'root_admin';
   email: string;
+  username?: string;
   displayName: string;
   uid: string;
   sessionVersion: number;
@@ -49,6 +59,35 @@ interface SecurityGateModalProps {
   authReady: boolean;
   onVerified: (session: VerifiedAdminSession) => void;
   onExitPortal: () => void;
+}
+
+const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{2,64}$/;
+
+function mapRootAuthError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  if (code.includes('operation-not-allowed') || msg.includes('operation-not-allowed')) {
+    return 'يرجى تفعيل طريقة الدخول بالبريد الإلكتروني وكلمة المرور (Email/Password) من لوحة تحكم Firebase ثم المحاولة مجدداً.';
+  }
+  if (
+    code.includes('invalid-credential') ||
+    code.includes('wrong-password') ||
+    code.includes('user-not-found') ||
+    msg.includes('invalid-credential')
+  ) {
+    return 'اسم المستخدم أو كلمة المرور غير صحيحة.';
+  }
+  if (code.includes('weak-password') || msg.includes('weak-password')) {
+    return 'كلمة المرور ضعيفة؛ يرجى اختيار كلمة مرور من 6 خانات على الأقل.';
+  }
+  if (code.includes('too-many-requests') || msg.includes('too-many-requests')) {
+    return 'تم إيقاف المحاولات مؤقتاً لكثرة المحاولات الخاطئة؛ انتظر قليلاً ثم أعد المحاولة.';
+  }
+  return msg || 'تعذر التحقق من بيانات المالك.';
 }
 
 export function SecurityGateModal({
@@ -76,9 +115,16 @@ export function SecurityGateModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [switchAccountNotice, setSwitchAccountNotice] = useState(false);
 
-  // Passcode challenge / setup state
+  // Root username/password state
+  const [rootBootInitialized, setRootBootInitialized] = useState<boolean | null>(null);
+  const [rootUsername, setRootUsername] = useState('');
+  const [rootDisplayName, setRootDisplayName] = useState('');
+  const [rootPassword, setRootPassword] = useState('');
+  const [rootConfirmPassword, setRootConfirmPassword] = useState('');
+
+  // Passcode challenge / setup state for sys_ctrl (Google admins)
   const [pendingSession, setPendingSession] = useState<{
-    role: 'admin' | 'super_admin' | 'root_admin';
+    role: 'admin' | 'super_admin';
     email: string;
     displayName: string;
     uid: string;
@@ -88,6 +134,10 @@ export function SecurityGateModal({
   } | null>(null);
   const [passcodeInput, setPasscodeInput] = useState('');
   const [confirmPasscodeInput, setConfirmPasscodeInput] = useState('');
+
+  const isCurrentUserRoot = Boolean(
+    currentUser?.email?.toLowerCase().endsWith('@root.engvault')
+  );
 
   const requestLocation = () => {
     if (!navigator.geolocation) {
@@ -99,7 +149,6 @@ export function SecurityGateModal({
       return;
     }
 
-    setLoading(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6));
@@ -112,7 +161,6 @@ export function SecurityGateModal({
           mapUrl: `https://maps.google.com/?q=${lat},${lng}`,
           note: 'تم تسجيل الموقع الجغرافي للجلسة بنجاح.',
         });
-        setLoading(false);
       },
       (err) => {
         const status = err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable';
@@ -124,7 +172,6 @@ export function SecurityGateModal({
               ? 'تم رفض مشاركة الموقع — يُسمح بالمتابعة مع توثيق الحالة في السجل.'
               : 'تعذر تحديد الموقع الجغرافي حالياً — يُسمح بالمتابعة مع توثيق الحالة.',
         });
-        setLoading(false);
       },
       { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
     );
@@ -134,9 +181,291 @@ export function SecurityGateModal({
     requestLocation();
   }, []);
 
-  const verifySignedInUser = async (user: User, geoOverride?: typeof geoState) => {
-    const activeGeo = geoOverride || geoState;
+  useEffect(() => {
+    if (portal !== 'root_vault') return;
+    let active = true;
+    setRootBootInitialized(null);
+    fetchRootBootstrapInitialized()
+      .then((initialized) => {
+        if (active) setRootBootInitialized(initialized);
+      })
+      .catch(() => {
+        if (active) setRootBootInitialized(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [portal]);
+
+  const activeGeoSnapshot = () =>
+    geoState.done ? geoState : { ...geoState, done: true, status: 'skipped' as const };
+
+  // Verify existing root_vault user
+  const verifyExistingRootUser = async (user: User) => {
+    const activeGeo = activeGeoSnapshot();
     const email = (user.email || '').toLowerCase();
+    setLoading(true);
+    setErrorMsg('');
+
+    try {
+      const rootRec: RootAdminRecord | null = await fetchRootAdminByUid(user.uid);
+      if (!rootRec) {
+        await logPortalAccess({
+          email: email || user.uid,
+          uid: user.uid,
+          portal: 'root_vault',
+          outcome: 'denied_unauthorized',
+          ...telemetry,
+          geoStatus: activeGeo.status,
+          latitude: activeGeo.latitude,
+          longitude: activeGeo.longitude,
+          mapUrl: activeGeo.mapUrl,
+        }).catch(() => {});
+
+        await signOutFirebase().catch(() => {});
+        const initialized = await fetchRootBootstrapInitialized().catch(() => false);
+        setRootBootInitialized(initialized);
+        setErrorMsg(
+          initialized
+            ? 'بيانات هذا الحساب غير مسجلة في خزنة المالك. يرجى تسجيل الدخول باسم المستخدم الصحيح.'
+            : 'تم تصفير تهيئة المالك؛ يرجى إنشاء اسم مستخدم وكلمة مرور جديدة.'
+        );
+        setLoading(false);
+        return;
+      }
+
+      await logPortalAccess({
+        email: rootRec.email || email,
+        uid: user.uid,
+        portal: 'root_vault',
+        outcome: 'granted_root',
+        ...telemetry,
+        geoStatus: activeGeo.status,
+        latitude: activeGeo.latitude,
+        longitude: activeGeo.longitude,
+        mapUrl: activeGeo.mapUrl,
+      });
+
+      onVerified({
+        portal: 'root_vault',
+        role: 'root_admin',
+        email: rootRec.email || email,
+        username: rootRec.username,
+        displayName: rootRec.displayName,
+        uid: user.uid,
+        sessionVersion: rootRec.sessionVersion,
+        authenticatedAtMs: Date.now(),
+        mustSetPasscode: false,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'تعذر التحقق من حساب المالك.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // First-Run Setup for Root Vault (Username + Password)
+  const handleRootFirstSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    const cleanUser = rootUsername.trim().toLowerCase();
+
+    if (!USERNAME_PATTERN.test(cleanUser)) {
+      setErrorMsg(
+        'اسم المستخدم يجب أن يتكون من أحرف إنجليزية أو أرقام أو ( . _ - ) بطول 2 إلى 64 خانة بدون مسافات.'
+      );
+      return;
+    }
+    if (rootPassword.length < 6) {
+      setErrorMsg('كلمة المرور يجب أن تتكون من 6 خانات على الأقل.');
+      return;
+    }
+    if (rootPassword !== rootConfirmPassword) {
+      setErrorMsg('كلمتا المرور غير متطابقتين.');
+      return;
+    }
+
+    setLoading(true);
+    const activeGeo = activeGeoSnapshot();
+    try {
+      let user: User;
+      try {
+        const cred = await registerRootOwnerCredentials(cleanUser, rootPassword);
+        user = cred.user;
+      } catch (regErr) {
+        const regCode =
+          regErr && typeof regErr === 'object' && 'code' in regErr
+            ? String((regErr as { code?: unknown }).code || '')
+            : '';
+        if (regCode.includes('email-already-in-use')) {
+          // If the same username was used before a bootstrap reset, allow re-claiming only if password matches
+          try {
+            const cred = await signInRootOwnerCredentials(cleanUser, rootPassword);
+            user = cred.user;
+          } catch {
+            setErrorMsg(
+              'اسم المستخدم هذا مستخدم سابقاً؛ أدخل كلمة مروره الصحيحة أو اختر اسم مستخدم جديداً.'
+            );
+            setLoading(false);
+            return;
+          }
+        } else {
+          throw regErr;
+        }
+      }
+
+      const rootEmail = user.email || formatRootUsernameAsEmail(cleanUser);
+      const rootRec = await claimRootVaultAccount(
+        user.uid,
+        cleanUser,
+        rootEmail,
+        rootDisplayName.trim() || 'المالك الرئيسي'
+      );
+
+      await logPortalAccess({
+        email: rootEmail,
+        uid: user.uid,
+        portal: 'root_vault',
+        outcome: 'granted_root',
+        ...telemetry,
+        geoStatus: activeGeo.status,
+        latitude: activeGeo.latitude,
+        longitude: activeGeo.longitude,
+        mapUrl: activeGeo.mapUrl,
+      });
+
+      onVerified({
+        portal: 'root_vault',
+        role: 'root_admin',
+        email: rootRec.email,
+        username: rootRec.username,
+        displayName: rootRec.displayName,
+        uid: user.uid,
+        sessionVersion: rootRec.sessionVersion,
+        authenticatedAtMs: Date.now(),
+        mustSetPasscode: false,
+      });
+    } catch (err) {
+      setErrorMsg(mapRootAuthError(err));
+      setLoading(false);
+    }
+  };
+
+  // Standard Login for Root Vault (Username + Password)
+  const handleRootPasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    const cleanUser = rootUsername.trim().toLowerCase();
+
+    if (!USERNAME_PATTERN.test(cleanUser)) {
+      setErrorMsg('يرجى إدخال اسم مستخدم صحيح (أحرف إنجليزية وأرقام فقط).');
+      return;
+    }
+    if (!rootPassword) {
+      setErrorMsg('يرجى إدخال كلمة المرور.');
+      return;
+    }
+
+    setLoading(true);
+    const activeGeo = activeGeoSnapshot();
+    try {
+      const cred = await signInRootOwnerCredentials(cleanUser, rootPassword);
+      const user = cred.user;
+      const rootRec = await fetchRootAdminByUid(user.uid);
+
+      if (!rootRec) {
+        await logPortalAccess({
+          email: user.email || formatRootUsernameAsEmail(cleanUser),
+          uid: user.uid,
+          portal: 'root_vault',
+          outcome: 'denied_unauthorized',
+          ...telemetry,
+          geoStatus: activeGeo.status,
+          latitude: activeGeo.latitude,
+          longitude: activeGeo.longitude,
+          mapUrl: activeGeo.mapUrl,
+        }).catch(() => {});
+        await signOutFirebase().catch(() => {});
+        setErrorMsg('هذا الحساب غير مخوّل لدخول خزنة المالك.');
+        setLoading(false);
+        return;
+      }
+
+      await logPortalAccess({
+        email: rootRec.email,
+        uid: user.uid,
+        portal: 'root_vault',
+        outcome: 'granted_root',
+        ...telemetry,
+        geoStatus: activeGeo.status,
+        latitude: activeGeo.latitude,
+        longitude: activeGeo.longitude,
+        mapUrl: activeGeo.mapUrl,
+      });
+
+      onVerified({
+        portal: 'root_vault',
+        role: 'root_admin',
+        email: rootRec.email,
+        username: rootRec.username,
+        displayName: rootRec.displayName,
+        uid: user.uid,
+        sessionVersion: rootRec.sessionVersion,
+        authenticatedAtMs: Date.now(),
+        mustSetPasscode: false,
+      });
+    } catch (err) {
+      setErrorMsg(mapRootAuthError(err));
+      setLoading(false);
+    }
+  };
+
+  // Verify Google-authenticated user for sys_ctrl
+  const verifySignedInGoogleUser = async (user: User, geoOverride?: typeof geoState) => {
+    const activeGeo = geoOverride || activeGeoSnapshot();
+    const email = (user.email || '').toLowerCase();
+
+    // If a root_vault account is currently signed in and opens sys_ctrl, let them enter directly
+    if (email.endsWith('@root.engvault')) {
+      setLoading(true);
+      setErrorMsg('');
+      try {
+        const rootRec = await fetchRootAdminByUid(user.uid);
+        if (rootRec) {
+          await logPortalAccess({
+            email: rootRec.email,
+            uid: user.uid,
+            portal: 'sys_ctrl',
+            outcome: 'granted_root',
+            ...telemetry,
+            geoStatus: activeGeo.status,
+            latitude: activeGeo.latitude,
+            longitude: activeGeo.longitude,
+            mapUrl: activeGeo.mapUrl,
+          });
+          onVerified({
+            portal: 'sys_ctrl',
+            role: 'root_admin',
+            email: rootRec.email,
+            username: rootRec.username,
+            displayName: rootRec.displayName,
+            uid: user.uid,
+            sessionVersion: rootRec.sessionVersion,
+            authenticatedAtMs: Date.now(),
+            mustSetPasscode: false,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to Google prompt
+      } finally {
+        setLoading(false);
+      }
+      setSwitchAccountNotice(true);
+      setErrorMsg('يرجى التبديل إلى حساب Google للدخول إلى لوحة الإدارة.');
+      return;
+    }
+
     if (!email || !user.emailVerified) {
       setErrorMsg('يجب استخدام حساب Google موثّق بالبريد الإلكتروني.');
       return;
@@ -149,76 +478,6 @@ export function SecurityGateModal({
     try {
       const emergency: EmergencyState = await fetchEmergencyState();
 
-      if (portal === 'root_vault') {
-        const rootRec: RootAdminRecord | null = await fetchOrBootstrapRootAdmin(
-          email,
-          user.displayName || email
-        );
-
-        if (!rootRec && email !== OWNER_EMAIL) {
-          // Check if they are currently signed in as a super_admin/admin so we prompt cleanly without slamming page shut
-          const adminRec = await fetchAdminRecord(email).catch(() => null);
-          await logPortalAccess({
-            email,
-            uid: user.uid,
-            portal: 'root_vault',
-            outcome: 'denied_unauthorized',
-            ...telemetry,
-            geoStatus: activeGeo.status,
-            latitude: activeGeo.latitude,
-            longitude: activeGeo.longitude,
-            mapUrl: activeGeo.mapUrl,
-          }).catch(() => {});
-
-          if (adminRec) {
-            setSwitchAccountNotice(true);
-            setErrorMsg(
-              'أنت مسجل حالياً كإداري في النطاق العادي. بوابة المالك معزولة تماماً، يرجى تسجيل الخروج أو التبديل إلى حساب المالك.'
-            );
-          } else {
-            setErrorMsg('هذا الحساب غير مخوّل لدخول خزنة المالك المخفية.');
-          }
-          setLoading(false);
-          return;
-        }
-
-        const effectiveRoot = rootRec ?? {
-          email,
-          displayName: user.displayName || 'المالك الرئيسي',
-          status: 'active' as const,
-          passcodeHash: '',
-          mustSetPasscode: true,
-          sessionVersion: 1,
-          createdAtMs: Date.now(),
-          updatedAtMs: Date.now(),
-        };
-
-        await logPortalAccess({
-          email,
-          uid: user.uid,
-          portal: 'root_vault',
-          outcome: 'granted_root',
-          ...telemetry,
-          geoStatus: activeGeo.status,
-          latitude: activeGeo.latitude,
-          longitude: activeGeo.longitude,
-          mapUrl: activeGeo.mapUrl,
-        });
-
-        setPendingSession({
-          role: 'root_admin',
-          email,
-          displayName: effectiveRoot.displayName,
-          uid: user.uid,
-          sessionVersion: effectiveRoot.sessionVersion,
-          passcodeHash: effectiveRoot.passcodeHash,
-          mustSetPasscode: effectiveRoot.mustSetPasscode || !effectiveRoot.passcodeHash,
-        });
-        setLoading(false);
-        return;
-      }
-
-      // Portal === 'sys_ctrl'
       if (emergency.adminsFrozen && email !== OWNER_EMAIL) {
         await logPortalAccess({
           email,
@@ -238,32 +497,7 @@ export function SecurityGateModal({
 
       let adminRec: AdminAccountRecord | null = await fetchAdminRecord(email);
       if (!adminRec && email === OWNER_EMAIL) {
-        // Owner can also enter sys_ctrl with super_admin / root privileges
-        const rootRec = await fetchOrBootstrapRootAdmin(email, user.displayName || email);
-        if (rootRec) {
-          await logPortalAccess({
-            email,
-            uid: user.uid,
-            portal: 'sys_ctrl',
-            outcome: 'granted_super',
-            ...telemetry,
-            geoStatus: activeGeo.status,
-            latitude: activeGeo.latitude,
-            longitude: activeGeo.longitude,
-            mapUrl: activeGeo.mapUrl,
-          });
-          setPendingSession({
-            role: 'root_admin',
-            email,
-            displayName: rootRec.displayName,
-            uid: user.uid,
-            sessionVersion: rootRec.sessionVersion,
-            passcodeHash: rootRec.passcodeHash,
-            mustSetPasscode: rootRec.mustSetPasscode || !rootRec.passcodeHash,
-          });
-          setLoading(false);
-          return;
-        }
+        adminRec = await ensureBootstrappedSuperAdmin(email, user.displayName || email);
       }
 
       if (!adminRec) {
@@ -295,7 +529,7 @@ export function SecurityGateModal({
           longitude: activeGeo.longitude,
           mapUrl: activeGeo.mapUrl,
         }).catch(() => {});
-        setErrorMsg('هذا الحساب الإداري مجمد حالياً، يرجى مراجعة المالك.');
+        setErrorMsg('هذا الحساب الإداري مجمد حالياً، يرجى مراجعة المشرف العام أو المالك.');
         setLoading(false);
         return;
       }
@@ -334,28 +568,44 @@ export function SecurityGateModal({
     setLoading(true);
     try {
       const cred = await signInWithGooglePopup();
-      const finalGeo = geoState.done
-        ? geoState
-        : { ...geoState, done: true, status: 'skipped' as const };
+      const finalGeo = activeGeoSnapshot();
       if (!geoState.done) setGeoState(finalGeo);
-      await verifySignedInUser(cred.user, finalGeo);
+      await verifySignedInGoogleUser(cred.user, finalGeo);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.');
       setLoading(false);
     }
   };
 
-  const handleSwitchAccount = async () => {
+  const handleSwitchGoogleAccount = async () => {
     setLoading(true);
     setErrorMsg('');
     setSwitchAccountNotice(false);
     try {
       await signOutFirebase();
       setPendingSession(null);
-      const cred = await signInWithGooglePopup();
-      await verifySignedInUser(cred.user);
+      if (portal === 'sys_ctrl') {
+        const cred = await signInWithGooglePopup();
+        await verifySignedInGoogleUser(cred.user);
+      } else {
+        setLoading(false);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر تبديل الحساب.');
+      setLoading(false);
+    }
+  };
+
+  const handleSignOutOnly = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    setSwitchAccountNotice(false);
+    try {
+      await signOutFirebase();
+      setPendingSession(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'تعذر تسجيل الخروج.');
+    } finally {
       setLoading(false);
     }
   };
@@ -377,17 +627,13 @@ export function SecurityGateModal({
       setLoading(true);
       try {
         const hashed = await hashVaultPasscode(passcodeInput.trim());
-        if (pendingSession.role === 'root_admin') {
-          await updateRootPasscode(pendingSession.email, hashed, false);
-        } else {
-          await updateAdminStatusOrSession(
-            pendingSession.email,
-            { passcodeHash: hashed, mustSetPasscode: false, status: 'active' },
-            pendingSession.email,
-            pendingSession.role === 'super_admin' ? 'super_admin' : 'root_admin',
-            'تعيين كلمة مرور جديدة للحساب'
-          );
-        }
+        await updateAdminStatusOrSession(
+          pendingSession.email,
+          { passcodeHash: hashed, mustSetPasscode: false, status: 'active' },
+          pendingSession.email,
+          pendingSession.role === 'super_admin' ? 'super_admin' : 'root_admin',
+          'تعيين كلمة مرور جديدة للحساب'
+        );
         onVerified({
           portal,
           role: pendingSession.role,
@@ -406,7 +652,6 @@ export function SecurityGateModal({
       return;
     }
 
-    // Verify existing passcode
     setLoading(true);
     try {
       const hashed = await hashVaultPasscode(passcodeInput.trim());
@@ -450,7 +695,9 @@ export function SecurityGateModal({
                   : 'بوابة التحقق الأمني — لوحة الإدارة'}
               </h1>
               <p className="text-xs text-[#5C3A3E]">
-                فحص بيئة الجهاز والموقع الجغرافي قبل منح الوصول للجلسة
+                {portal === 'root_vault'
+                  ? 'دخول خاص بالمالك عبر اسم المستخدم وكلمة المرور'
+                  : 'فحص بيئة الجهاز والموقع الجغرافي قبل منح الوصول للجلسة'}
               </p>
             </div>
           </div>
@@ -514,112 +761,300 @@ export function SecurityGateModal({
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
-            {switchAccountNotice && (
+            {switchAccountNotice && portal === 'sys_ctrl' && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={handleSwitchAccount}
+                  onClick={handleSwitchGoogleAccount}
                   className="px-3 py-1.5 bg-[#960112] text-white rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  تسجيل الخروج والتبديل لحساب المالك
+                  تسجيل الخروج والتبديل لحساب Google
                 </button>
               </div>
             )}
           </div>
         )}
 
-        {/* Step 2: Google Auth or Passcode Vault Check */}
-        {!pendingSession ? (
-          <div className="space-y-3">
-            {authReady && currentUser ? (
-              <div className="space-y-2.5">
-                <div className="rounded-xl bg-[#FDF5E6] border border-[rgba(94,0,11,0.14)] p-3 text-xs text-[#23080B]">
-                  الحساب الحالي: <strong>{currentUser.email}</strong>
+        {/* PORTAL A: ROOT VAULT (USERNAME + PASSWORD ONLY) */}
+        {portal === 'root_vault' && (
+          <div className="space-y-4">
+            {authReady && currentUser && !isCurrentUserRoot ? (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[#FFF1D6] border border-[#FFA800]/50 p-3.5 text-xs text-[#5E000B] font-semibold">
+                  أنت مسجل حالياً بحساب Google ({currentUser.email}) في النطاق الإداري العادي.
+                  خزنة المالك معزولة وتعمل باسم المستخدم وكلمة المرور فقط.
+                </div>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleSignOutOnly}
+                  className="w-full min-h-[46px] px-4 py-2.5 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2"
+                >
+                  <LogOut className="h-4 w-4" />
+                  تسجيل الخروج والانتقال لدخول المالك
+                </button>
+              </div>
+            ) : authReady && currentUser && isCurrentUserRoot ? (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[#FDF5E6] border border-[rgba(94,0,11,0.14)] p-3 text-xs text-[#23080B] flex items-center gap-2">
+                  <UserCheck className="h-4 w-4 text-[#960112] shrink-0" />
+                  <span>
+                    حساب المالك النشط:{' '}
+                    <strong dir="ltr">
+                      {(currentUser.email || '').replace('@root.engvault', '')}
+                    </strong>
+                  </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => verifySignedInUser(currentUser)}
+                    onClick={() => verifyExistingRootUser(currentUser)}
                     className="min-h-[46px] px-4 py-2.5 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2"
                   >
                     {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
-                    متابعة بهذا الحساب
+                    دخول لخزنة المالك
                   </button>
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={handleSwitchAccount}
+                    onClick={handleSignOutOnly}
                     className="min-h-[46px] px-4 py-2.5 bg-white border border-[rgba(94,0,11,0.2)] text-[#5E000B] hover:bg-[#FDF5E6] text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2"
                   >
                     <LogOut className="h-4 w-4" />
-                    تبديل الحساب
+                    تبديل اسم المستخدم
                   </button>
                 </div>
               </div>
+            ) : rootBootInitialized === null ? (
+              <div className="py-6 text-center text-xs font-bold text-[#5C3A3E] flex items-center justify-center gap-2">
+                <RefreshCw className="h-4 w-4 animate-spin text-[#960112]" />
+                جاري فحص حالة تهيئة خزنة المالك...
+              </div>
+            ) : rootBootInitialized === false ? (
+              <form onSubmit={handleRootFirstSetup} className="space-y-3.5 eng-reveal">
+                <div className="rounded-xl bg-[#EDF8F1] border border-[#174E2B]/20 p-3 text-xs text-[#174E2B] font-bold flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 shrink-0" />
+                  <span>
+                    التهيئة الأولى لحساب المالك — أنشئ اسم مستخدم وكلمة مرور لحفظهما بشكل دائم.
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                    اسم المستخدم للمالك (أحرف إنجليزية وأرقام فقط)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    autoComplete="username"
+                    value={rootUsername}
+                    onChange={(e) => setRootUsername(e.target.value)}
+                    placeholder="owner_admin"
+                    className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                    الاسم الظاهر في اللوحة (اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    value={rootDisplayName}
+                    onChange={(e) => setRootDisplayName(e.target.value)}
+                    placeholder="المالك الرئيسي"
+                    className="w-full min-h-[44px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                    كلمة المرور (6 خانات على الأقل)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    value={rootPassword}
+                    onChange={(e) => setRootPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                    تأكيد كلمة المرور
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    value={rootConfirmPassword}
+                    onChange={(e) => setRootConfirmPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full min-h-[48px] px-4 py-3 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
+                  إنشاء حساب المالك والدخول للخزنة
+                </button>
+              </form>
             ) : (
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleGoogleLogin}
-                className="w-full min-h-[48px] px-4 py-3 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
-                الدخول عبر حساب Google الموثّق
-              </button>
+              <form onSubmit={handleRootPasswordLogin} className="space-y-3.5 eng-reveal">
+                <div>
+                  <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                    اسم المستخدم
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    autoComplete="username"
+                    value={rootUsername}
+                    onChange={(e) => setRootUsername(e.target.value)}
+                    placeholder="owner_admin"
+                    className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                    كلمة المرور
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={rootPassword}
+                    onChange={(e) => setRootPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full min-h-[48px] px-4 py-3 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
+                  دخول لخزنة المالك
+                </button>
+              </form>
             )}
           </div>
-        ) : (
-          <form onSubmit={handlePasscodeSubmit} className="space-y-3.5 eng-reveal">
-            <div className="rounded-xl bg-[#EDF8F1] border border-[#174E2B]/20 p-3 text-xs text-[#174E2B] font-bold flex items-center gap-2">
-              <KeyRound className="h-4 w-4 shrink-0" />
-              <span>
-                {pendingSession.mustSetPasscode
-                  ? `مرحباً ${pendingSession.displayName} — يرجى تعيين كلمة مرور أمان للخزنة (6+ خانات).`
-                  : `مرحباً ${pendingSession.displayName} — أدخل كلمة مرور الأمان لإتمام الدخول.`}
-              </span>
-            </div>
+        )}
 
-            <div>
-              <label className="block text-xs font-bold text-[#5E000B] mb-1">
-                {pendingSession.mustSetPasscode ? 'كلمة المرور الجديدة' : 'كلمة مرور الأمان'}
-              </label>
-              <input
-                type="password"
-                required
-                value={passcodeInput}
-                onChange={(e) => setPasscodeInput(e.target.value)}
-                placeholder="••••••"
-                className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
-              />
-            </div>
-
-            {pendingSession.mustSetPasscode && (
-              <div>
-                <label className="block text-xs font-bold text-[#5E000B] mb-1">
-                  تأكيد كلمة المرور الجديدة
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={confirmPasscodeInput}
-                  onChange={(e) => setConfirmPasscodeInput(e.target.value)}
-                  placeholder="••••••"
-                  className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
-                />
+        {/* PORTAL B: SYS_CTRL (GOOGLE SIGN-IN + VAULT PASSCODE) */}
+        {portal === 'sys_ctrl' && (
+          <>
+            {!pendingSession ? (
+              <div className="space-y-3">
+                {authReady && currentUser ? (
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl bg-[#FDF5E6] border border-[rgba(94,0,11,0.14)] p-3 text-xs text-[#23080B]">
+                      الحساب الحالي:{' '}
+                      <strong dir="ltr">
+                        {isCurrentUserRoot
+                          ? (currentUser.email || '').replace('@root.engvault', '')
+                          : currentUser.email}
+                      </strong>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => verifySignedInGoogleUser(currentUser)}
+                        className="min-h-[46px] px-4 py-2.5 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2"
+                      >
+                        {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
+                        متابعة بهذا الحساب
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={handleSwitchGoogleAccount}
+                        className="min-h-[46px] px-4 py-2.5 bg-white border border-[rgba(94,0,11,0.2)] text-[#5E000B] hover:bg-[#FDF5E6] text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        تبديل الحساب
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleGoogleLogin}
+                    className="w-full min-h-[48px] px-4 py-3 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
+                    الدخول عبر حساب Google الموثّق
+                  </button>
+                )}
               </div>
-            )}
+            ) : (
+              <form onSubmit={handlePasscodeSubmit} className="space-y-3.5 eng-reveal">
+                <div className="rounded-xl bg-[#EDF8F1] border border-[#174E2B]/20 p-3 text-xs text-[#174E2B] font-bold flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 shrink-0" />
+                  <span>
+                    {pendingSession.mustSetPasscode
+                      ? `مرحباً ${pendingSession.displayName} — يرجى تعيين كلمة مرور أمان للوحة (6+ خانات).`
+                      : `مرحباً ${pendingSession.displayName} — أدخل كلمة مرور الأمان لإتمام الدخول.`}
+                  </span>
+                </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full min-h-[46px] px-4 py-2.5 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2"
-            >
-              {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
-              {pendingSession.mustSetPasscode ? 'حفظ كلمة المرور والدخول' : 'تأكيد والدخول للوحة'}
-            </button>
-          </form>
+                <div>
+                  <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                    {pendingSession.mustSetPasscode ? 'كلمة المرور الجديدة' : 'كلمة مرور الأمان'}
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={passcodeInput}
+                    onChange={(e) => setPasscodeInput(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                  />
+                </div>
+
+                {pendingSession.mustSetPasscode && (
+                  <div>
+                    <label className="block text-xs font-bold text-[#5E000B] mb-1">
+                      تأكيد كلمة المرور الجديدة
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={confirmPasscodeInput}
+                      onChange={(e) => setConfirmPasscodeInput(e.target.value)}
+                      placeholder="••••••"
+                      className="w-full min-h-[46px] px-3.5 py-2 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-sm focus:outline-none focus:border-[#960112]"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full min-h-[46px] px-4 py-2.5 bg-[#960112] hover:bg-[#5E000B] text-white text-sm font-bold eng-btn-radius cursor-pointer inline-flex items-center justify-center gap-2"
+                >
+                  {loading && <RefreshCw className="h-4 w-4 animate-spin" />}
+                  {pendingSession.mustSetPasscode ? 'حفظ كلمة المرور والدخول' : 'تأكيد والدخول للوحة'}
+                </button>
+              </form>
+            )}
+          </>
         )}
       </div>
     </div>
