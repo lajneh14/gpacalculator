@@ -2,519 +2,231 @@
   "entities": {
     "CalculatorConfig": {
       "title": "CalculatorConfig",
-      "description": "Centralized calculator configuration including texts, regions, institutions, scoring formulas, and eligibility conditions managed by Super Admin.",
+      "description": "Live public configuration, branding copy, official links, and root-controlled layout settings.",
       "type": "object",
       "properties": {
-        "meta": {
-          "type": "object",
-          "description": "UI titles, disclaimers, and helper notes"
-        },
-        "foreignGeoPoints": {
-          "type": "number",
-          "description": "Geographic score for non-Jordanian certificates or null"
-        },
-        "foreignIncompleteMessage": {
-          "type": "string",
-          "maxLength": 300,
-          "description": "Warning text shown when foreign certificate geo score is unset"
-        },
-        "regions": {
-          "type": "array",
-          "description": "Jordanian regions, governorates, and districts"
-        },
-        "institutions": {
-          "type": "array",
-          "description": "Government universities, colleges, branches, and grading systems"
-        },
-        "scoring": {
-          "type": "object",
-          "description": "Academic formulas, siblings, aid, geographic, and humanitarian scoring rules"
-        },
-        "eligibilityConditions": {
-          "type": "array",
-          "description": "List of student eligibility conditions"
-        },
-        "socialLinks": {
-          "type": "array",
-          "description": "Official social and page links with committee image and platform icon"
-        },
-        "layout": {
-          "type": "object",
-          "description": "Root-admin controlled page section order, visibility, column balance, and question ordering"
-        },
-        "updatedByUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "siteName": { "type": "string", "maxLength": 150 },
+        "subtitle": { "type": "string", "maxLength": 250 },
+        "disclaimerTitle": { "type": "string", "maxLength": 150 },
+        "disclaimerText": { "type": "string", "maxLength": 1500 },
+        "footerText": { "type": "string", "maxLength": 400 },
+        "sections": { "type": "object" },
+        "officialLinks": { "type": "array" },
+        "layout": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 160 }
       },
-      "required": [
-        "meta",
-        "foreignIncompleteMessage",
-        "regions",
-        "institutions",
-        "scoring",
-        "eligibilityConditions",
-        "updatedByUid",
-        "updatedAt"
-      ]
+      "required": ["siteName", "subtitle", "disclaimerTitle", "disclaimerText", "footerText", "sections", "officialLinks", "layout", "updatedAt", "updatedBy"]
     },
     "AnalyticsEvent": {
       "title": "AnalyticsEvent",
-      "description": "Anonymized visitor and calculation telemetry event recorded when visiting or clicking calculate.",
+      "description": "Anonymous visitor interaction and GPA calculation telemetry event.",
       "type": "object",
       "properties": {
-        "eventType": {
-          "type": "string",
-          "enum": ["visit", "calc_start", "calc_success", "calc_error", "print", "download", "reset", "eligibility"]
-        },
-        "device": {
-          "type": "string",
-          "enum": ["mobile", "desktop"]
-        },
-        "visitorKey": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 64,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "certificateType": {
-          "type": "string",
-          "enum": ["jordanian", "non_jordanian"]
-        },
-        "institutionType": {
-          "type": "string",
-          "enum": ["university", "college"]
-        },
-        "institutionName": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "branchName": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "studentStatus": {
-          "type": "string",
-          "enum": ["freshman", "continuing"]
-        },
-        "majorType": {
-          "type": "string",
-          "enum": ["medicine_dentistry", "other", "none"]
-        },
-        "district": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "governorate": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "region": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "siblingsCount": {
-          "type": "string",
-          "enum": ["none", "1", "2", "3plus"]
-        },
-        "hasAid": {
-          "type": "string",
-          "enum": ["yes", "no"]
-        },
-        "humanitarianLabel": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "gpa": {
-          "type": "number"
-        },
-        "totalScore": {
-          "type": "number"
-        },
-        "baseScore": {
-          "type": "number"
-        },
-        "isGeoMissing": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["eventType", "device", "visitorKey", "createdAt"]
-    },
-    "AdminUser": {
-      "title": "AdminUser",
-      "description": "Authenticated staff member granted either read-only admin or full super_admin permissions using username and password.",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "username": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 64,
-          "pattern": "^[a-zA-Z0-9._\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "role": {
-          "type": "string",
-          "enum": ["admin", "super_admin"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "passwordWiped": {
-          "type": "boolean",
-          "description": "True when root_admin wipes the user password credential without deleting the account"
-        },
-        "mustChangePassword": {
-          "type": "boolean",
-          "description": "True when the user must set a brand-new password before accessing portal data"
-        },
-        "passwordWipedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "lastSessionRevokedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["uid", "username", "email", "role", "createdAt", "updatedAt"]
-    },
-    "SystemBootstrap": {
-      "title": "SystemBootstrap",
-      "description": "Create-once sentinel document locking first-run Super Admin initialization.",
-      "type": "object",
-      "properties": {
-        "initialized": {
-          "type": "boolean"
-        },
-        "superAdminUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["initialized", "superAdminUid", "createdAt"]
-    },
-    "AdminAuditLog": {
-      "title": "AdminAuditLog",
-      "description": "Immutable audit log entry recording who modified admin settings or accounts and what changed.",
-      "type": "object",
-      "properties": {
-        "logId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "actorUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "actorUsername": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 64
-        },
-        "actionType": {
-          "type": "string",
-          "enum": [
-            "config_update",
-            "config_restore_snapshot",
-            "config_reset_defaults",
-            "staff_create",
-            "staff_edit",
-            "staff_role_update",
-            "staff_revoke",
-            "password_change",
-            "analytics_clear"
-          ]
-        },
-        "section": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "summary": {
-          "type": "string",
-          "maxLength": 600
-        },
-        "snapshotId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["logId", "actorUid", "actorUsername", "actionType", "section", "summary", "createdAt"]
-    },
-    "ConfigSnapshot": {
-      "title": "ConfigSnapshot",
-      "description": "Saved calculator configuration backup snapshot created automatically before edits or resets.",
-      "type": "object",
-      "properties": {
-        "snapshotId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "actorUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "actorUsername": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 64
-        },
-        "section": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "summary": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "configData": {
-          "type": "object",
-          "description": "Full calculator configuration backup payload"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["snapshotId", "actorUid", "actorUsername", "section", "summary", "configData", "createdAt"]
-    },
-    "RootAdmin": {
-      "title": "RootAdmin",
-      "description": "Completely hidden emergency root administrator document isolated from regular admins and super admins.",
-      "type": "object",
-      "properties": {
-        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "username": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9._\\-]+$" },
-        "email": { "type": "string", "maxLength": 200 },
-        "role": { "type": "string", "enum": ["root_admin"] },
+        "eventType": { "type": "string", "enum": ["visit", "calc_success", "calc_error", "print", "download_html"] },
+        "deviceType": { "type": "string", "enum": ["mobile", "tablet", "desktop"] },
+        "universityId": { "type": "string", "maxLength": 64 },
+        "governorate": { "type": "string", "maxLength": 64 },
+        "mode": { "type": "string", "maxLength": 64 },
+        "selectedItems": { "type": "array" },
+        "errorReason": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "username", "email", "role", "createdAt"]
-    },
-    "RootBootstrap": {
-      "title": "RootBootstrap",
-      "description": "Create-once sentinel locking emergency root admin initialization.",
-      "type": "object",
-      "properties": {
-        "initialized": { "type": "boolean" },
-        "rootUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["initialized", "rootUid", "createdAt"]
-    },
-    "EmergencyState": {
-      "title": "EmergencyState",
-      "description": "Emergency freeze & maintenance state controlled solely by root_admin.",
-      "type": "object",
-      "properties": {
-        "freezeSuperAdmins": { "type": "boolean" },
-        "siteMaintenanceMode": { "type": "boolean" },
-        "maintenanceMessage": { "type": "string", "maxLength": 400 },
-        "sessionsInvalidatedAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["freezeSuperAdmins", "siteMaintenanceMode", "maintenanceMessage", "updatedAt"]
-    },
-    "RootAuditLog": {
-      "title": "RootAuditLog",
-      "description": "Private audit log visible solely to root_admin.",
-      "type": "object",
-      "properties": {
-        "logId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "section": { "type": "string", "maxLength": 120 },
-        "summary": { "type": "string", "maxLength": 600 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["logId", "actorUid", "section", "summary", "createdAt"]
-    },
-    "AdminAccessLog": {
-      "title": "AdminAccessLog",
-      "description": "Authenticated admin login log recording the signed-in admin identity and device characteristics without any geolocation tracking.",
-      "type": "object",
-      "properties": {
-        "logId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "actorUsername": { "type": "string", "minLength": 3, "maxLength": 64 },
-        "actorRole": { "type": "string", "enum": ["admin", "super_admin"] },
-        "deviceCategory": { "type": "string", "enum": ["mobile", "tablet", "desktop"] },
-        "deviceLabel": { "type": "string", "maxLength": 120 },
-        "browserName": { "type": "string", "maxLength": 80 },
-        "screenResolution": { "type": "string", "maxLength": 40 },
-        "timezone": { "type": "string", "maxLength": 80 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "logId",
-        "actorUid",
-        "actorUsername",
-        "actorRole",
-        "deviceCategory",
-        "deviceLabel",
-        "browserName",
-        "screenResolution",
-        "timezone",
-        "createdAt"
-      ]
-    },
-    "StaffLoginAlias": {
-      "title": "StaffLoginAlias",
-      "description": "Maps a staff username to its active internal Firebase Auth email after root-admin credential edits.",
-      "type": "object",
-      "properties": {
-        "username": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 64,
-          "pattern": "^[a-z0-9._\\-]+$"
-        },
-        "authEmail": { "type": "string", "maxLength": 200 },
-        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["username", "authEmail", "uid", "updatedAt"]
+      "required": ["eventType", "deviceType", "universityId", "governorate", "mode", "selectedItems", "createdAt"]
     },
     "AnalyticsSnapshot": {
       "title": "AnalyticsSnapshot",
-      "description": "Immutable backup of analytics totals, date period, and raw events stored privately for root_admin.",
+      "description": "Root-protected backup snapshot of analytics events and summary counters.",
       "type": "object",
       "properties": {
-        "snapshotId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "actorUsername": { "type": "string", "minLength": 3, "maxLength": 64 },
-        "reason": { "type": "string", "maxLength": 300 },
-        "periodStartIso": { "type": "string", "maxLength": 64 },
-        "periodEndIso": { "type": "string", "maxLength": 64 },
-        "eventCount": { "type": "integer" },
+        "label": { "type": "string", "maxLength": 160 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "eventCount": { "type": "number" },
         "summary": { "type": "object" },
-        "eventsBackup": { "type": "array" },
+        "events": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 160 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "snapshotId",
-        "actorUid",
-        "actorUsername",
-        "reason",
-        "periodStartIso",
-        "periodEndIso",
-        "eventCount",
-        "summary",
-        "eventsBackup",
-        "createdAt"
-      ]
+      "required": ["label", "reason", "eventCount", "summary", "events", "createdBy", "createdAt"]
+    },
+    "ConfigSnapshot": {
+      "title": "ConfigSnapshot",
+      "description": "Immutable automatic pre-edit and post-edit backup snapshot of CalculatorConfig.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 160 },
+        "snapshotType": { "type": "string", "enum": ["pre_edit", "post_edit", "restore", "manual"] },
+        "config": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "config", "createdBy", "createdAt"]
+    },
+    "StaffLookup": {
+      "title": "StaffLookup",
+      "description": "Username-to-internal-auth-email routing entry for non-Google admin sign-in (get-only, no list).",
+      "type": "object",
+      "properties": {
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authEmail", "uid", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Admin and Super Admin role and status record keyed by Firebase Auth UID (username/password auth only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "super_admin"] },
+        "status": { "type": "string", "enum": ["active", "frozen", "wiped"] },
+        "sessionVersion": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "authEmail", "displayName", "role", "status", "sessionVersion", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RootAdminUser": {
+      "title": "RootAdminUser",
+      "description": "Isolated root owner record completely separated from standard admin accounts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active"] },
+        "passcodeHash": { "type": "string", "maxLength": 128 },
+        "mustSetPasscode": { "type": "boolean" },
+        "sessionVersion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "email", "displayName", "status", "passcodeHash", "mustSetPasscode", "sessionVersion", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin or root action audit trail entry.",
+      "type": "object",
+      "properties": {
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["admin", "super_admin", "root_admin"] },
+        "action": { "type": "string", "maxLength": 120 },
+        "target": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorEmail", "actorRole", "action", "target", "details", "createdAt"]
+    },
+    "AccessLog": {
+      "title": "AccessLog",
+      "description": "Admin and root sign-in access log capturing signed-in identity and device info without geolocation.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "portal": { "type": "string", "enum": ["sys_ctrl", "root_vault"] },
+        "outcome": { "type": "string", "enum": ["granted_admin", "granted_super", "granted_root", "denied_unauthorized", "frozen_blocked"] },
+        "deviceType": { "type": "string", "maxLength": 40 },
+        "os": { "type": "string", "maxLength": 80 },
+        "browser": { "type": "string", "maxLength": 80 },
+        "screenResolution": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "displayName", "uid", "portal", "outcome", "deviceType", "os", "browser", "screenResolution", "createdAt"]
+    },
+    "SystemMeta": {
+      "title": "SystemMeta",
+      "description": "System bootstrap, emergency lock state, and root-configured contact email settings documents.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "adminsFrozen": { "type": "boolean" },
+        "globalSessionCutoff": { "type": "number" },
+        "initialized": { "type": "boolean" },
+        "contactEnabled": { "type": "boolean" },
+        "recipientEmail": { "type": "string", "maxLength": 160 },
+        "emailSourceLabel": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedBy", "updatedAt"]
     },
     "ContactMessage": {
       "title": "ContactMessage",
-      "description": "Visitor contact message tagged with calculator source and accessible only by root_admin.",
+      "description": "Visitor contact inquiry sent to the root-configured email and archived for the root admin inbox.",
       "type": "object",
       "properties": {
-        "msgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderName": { "type": "string", "minLength": 2, "maxLength": 100 },
-        "senderContact": { "type": "string", "maxLength": 160 },
-        "subject": { "type": "string", "maxLength": 140 },
-        "message": { "type": "string", "minLength": 3, "maxLength": 1500 },
-        "sourceTag": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "targetEmail": { "type": "string", "maxLength": 200 },
-        "device": { "type": "string", "enum": ["mobile", "desktop"] },
-        "status": { "type": "string", "enum": ["new", "read", "archived"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "replyContact": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "sourceLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetEmail": { "type": "string", "maxLength": 160 },
+        "emailDelivered": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["unread", "read", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "msgId",
-        "senderName",
-        "senderContact",
-        "subject",
-        "message",
-        "sourceTag",
-        "device",
-        "status",
-        "createdAt"
-      ]
+      "required": ["senderName", "replyContact", "category", "subject", "message", "sourceLabel", "targetEmail", "emailDelivered", "status", "createdAt"]
     }
   },
   "firestore": {
-    "/system_meta/{docId}": {
-      "schema": { "$ref": "#/entities/SystemBootstrap" },
-      "description": "One-time bootstrap sentinels and emergency lockdown state."
-    },
-    "/root_admins_v2/{uid}": {
-      "schema": { "$ref": "#/entities/RootAdmin" },
-      "description": "Hidden emergency root admin documents invisible to regular admins."
-    },
-    "/root_audit_logs/{logId}": {
-      "schema": { "$ref": "#/entities/RootAuditLog" },
-      "description": "Private audit log visible solely to root_admin."
-    },
-    "/analytics_snapshots/{snapshotId}": {
-      "schema": { "$ref": "#/entities/AnalyticsSnapshot" },
-      "description": "Private analytics backup snapshots visible solely to root_admin."
-    },
     "/config/{configId}": {
       "schema": { "$ref": "#/entities/CalculatorConfig" },
-      "description": "Live calculator configuration edited by Super Admin and Root Admin."
+      "description": "Live site configuration document (/config/calculator)."
     },
     "/analytics_events/{eventId}": {
       "schema": { "$ref": "#/entities/AnalyticsEvent" },
-      "description": "Visit and calculation analytics events readable only by authorized staff."
+      "description": "Public write-only analytics events readable by authenticated admins."
     },
-    "/admins/{uid}": {
-      "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Staff role documents keyed by Firebase Auth UID."
-    },
-    "/admin_audit_logs/{logId}": {
-      "schema": { "$ref": "#/entities/AdminAuditLog" },
-      "description": "Immutable log of Super Admin edits, restorations, and account management actions."
-    },
-    "/admin_access_logs/{logId}": {
-      "schema": { "$ref": "#/entities/AdminAccessLog" },
-      "description": "Authenticated admin sign-in and device telemetry log."
-    },
-    "/staff_login_aliases/{username}": {
-      "schema": { "$ref": "#/entities/StaffLoginAlias" },
-      "description": "Username-to-internal-email lookup docs allowing Root Admin to rename staff accounts or reset passwords."
+    "/analytics_snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/AnalyticsSnapshot" },
+      "description": "Backup snapshots of analytics events readable/restorable by root_admin."
     },
     "/config_snapshots/{snapshotId}": {
       "schema": { "$ref": "#/entities/ConfigSnapshot" },
-      "description": "Immutable backup snapshots of calculator configuration saved prior to each modification."
+      "description": "Immutable pre-edit and post-edit configuration snapshots."
+    },
+    "/staff_lookup/{username}": {
+      "schema": { "$ref": "#/entities/StaffLookup" },
+      "description": "Username routing lookup for staff password authentication."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin and Super Admin accounts keyed by Firebase Auth UID."
+    },
+    "/root_admins_v2/{rootId}": {
+      "schema": { "$ref": "#/entities/RootAdminUser" },
+      "description": "Isolated hidden root owner accounts."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log for admin and super_admin changes."
+    },
+    "/admin_access_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AccessLog" },
+      "description": "Sign-in logs recording admin username and device type without geolocation."
+    },
+    "/root_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log visible only to root_admin."
+    },
+    "/system_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SystemMeta" },
+      "description": "Bootstrap, emergency state, and root-managed contact email settings documents."
     },
     "/contact_messages/{msgId}": {
       "schema": { "$ref": "#/entities/ContactMessage" },
-      "description": "Visitor contact messages viewable and manageable solely by root_admin."
+      "description": "Visitor contact submissions archived privately for root_admin."
     }
   }
 }
