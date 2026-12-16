@@ -10,8 +10,8 @@
 7. `root_admins_v2`: Strictly isolated from `admins`, `super_admin`, and `admin`; accessible exclusively by `root_admin` (`@root.engvault` username/password auth).
 8. `admin_audit_logs`, `root_audit_logs`: Strictly append-only (`update: false, delete: false`). `root_audit_logs` is readable exclusively by `root_admin`.
 9. `admin_access_logs`: Stores signed-in admin identity and device telemetry only (zero geolocation); `root_admin` may delete legacy records.
-10. `system_meta`: `emergency_state`, `root_bootstrap_v2`, and `contact_settings` are readable via `get`; emergency lock state and contact email settings are writable exclusively by `root_admin`.
-11. `contact_messages`: Visitors may only `create` strictly validated contact messages with `status == 'unread'` and `createdAt == request.time`; ONLY `root_admin` may read (`get`/`list`), update (`status`, `updatedAt`), or delete contact messages.
+10. `system_meta`: `emergency_state`, `root_bootstrap_v2`, and `contact_settings` are readable via `get`; emergency lock state and root bootstrap are writable exclusively by `root_admin`, while `contact_settings` is writable by `root_admin` or active `super_admin`.
+11. `contact_messages`: Visitors may only `create` strictly validated contact messages with `status == 'unread'` and `createdAt == request.time`; ONLY `root_admin` or active `super_admin` may read (`get`/`list`), update (`status`, `updatedAt`), or delete contact messages.
 
 ## 2. Dirty Dozen Payloads (Must Return PERMISSION_DENIED)
 1. Unauthenticated `update` on `config/calculator`.
@@ -20,9 +20,9 @@
 4. Visitor sending a shadow field (`isAdmin: true`) inside `analytics_events` or `contact_messages`.
 5. Visitor sending a forged past `createdAt` timestamp on `analytics_events` or `contact_messages`.
 6. Unauthenticated or non-admin attempting `list` on `staff_lookup`, `analytics_events`, or `contact_messages`.
-7. `super_admin` attempting `get`, `list`, or `delete` on `analytics_snapshots` or `contact_messages`.
-8. `super_admin` attempting to modify `system_meta/contact_settings` or change the recipient email.
+7. Regular `admin` attempting `get`, `list`, or `delete` on `analytics_snapshots` or `contact_messages`.
+8. Regular `admin` attempting to modify `system_meta/contact_settings` or change the recipient email.
 9. Regular `admin` attempting `create` on `admins/{uid}` to escalate to `super_admin`.
-10. Frozen `super_admin` (when `system_meta/emergency_state.adminsFrozen == true`) attempting any write on `config/calculator`.
+10. Frozen `super_admin` (when `system_meta/emergency_state.adminsFrozen == true`) attempting any write on `config/calculator`, `system_meta/contact_settings`, or `contact_messages`.
 11. `super_admin` attempting to read or write `root_admins_v2` or `root_audit_logs`.
 12. Visitor attempting to `create` a `contact_messages` doc with `status: 'read'` or an oversized 5KB message body.
