@@ -31,11 +31,16 @@ import {
   Mail,
   Send,
   CheckCircle2,
+  Compass,
 } from 'lucide-react';
 import {
   BRAND_LOGOS,
   CalculatorSiteConfig,
   DEFAULT_CALCULATOR_CONFIG,
+  DEFAULT_DIGITAL_PORTAL_CONFIG,
+  DigitalPortalDisplayMode,
+  DigitalPortalLogoMode,
+  DigitalPortalPlacement,
   normalizeBrandLogoUrl,
   OfficialLinkItem,
   PageSectionKey,
@@ -59,7 +64,9 @@ import {
   ContactMessageRecord,
   ContactSettings,
   createStaffAdminAccount,
+  DEFAULT_CONTACT_CATEGORIES,
   DEFAULT_EMAIL_SOURCE_LABEL,
+  deleteAllContactMessages,
   deleteContactMessage,
   deleteStaffAdminAccount,
   EmergencyState,
@@ -74,6 +81,7 @@ import {
   fetchEmergencyState,
   getDefaultContactSettings,
   logRootPasswordChange,
+  normalizeDigitalPortal,
   normalizeUrl,
   purgeAllAccessLogs,
   resetRootBootstrap,
@@ -88,6 +96,8 @@ import {
 } from '../services/dbService';
 import { changeCurrentUserPassword, signOutFirebase } from '../services/firebase';
 import { formatDateArabic, toArabicDigits } from '../utils/arabicNumbers';
+import { ContactSection } from './ContactSection';
+import { DigitalPortalSection } from './DigitalPortalSection';
 import { PasswordInput } from './PasswordInput';
 import { VerifiedAdminSession } from './SecurityGateModal';
 
@@ -95,14 +105,16 @@ interface AdminDashboardProps {
   session: VerifiedAdminSession;
   config: CalculatorSiteConfig;
   initialDraftConfig?: CalculatorSiteConfig | null;
+  initialDraftContact?: ContactSettings | null;
   onConfigUpdated: (nextConfig: CalculatorSiteConfig) => void;
-  onPreviewDraft: (draft: CalculatorSiteConfig) => void;
+  onPreviewDraft: (draft: CalculatorSiteConfig, contactDraft?: ContactSettings) => void;
   onSessionCleared: () => void;
   onExitPortal: () => void;
 }
 
 type AdminTabId =
   | 'analytics'
+  | 'digital_portal'
   | 'links'
   | 'texts'
   | 'audit_logs'
@@ -119,6 +131,7 @@ export function AdminDashboard({
   session,
   config,
   initialDraftConfig,
+  initialDraftContact,
   onConfigUpdated,
   onPreviewDraft,
   onSessionCleared,
@@ -183,11 +196,20 @@ export function AdminDashboard({
   const [rootCurrentPassword, setRootCurrentPassword] = useState('');
   const [rootNewPassword, setRootNewPassword] = useState('');
 
-  // Root-only visitor email & contact settings
+  // Comprehensive visitor email & contact settings (Super Admin + Root Admin)
   const [contactSettings, setContactSettings] = useState<ContactSettings>(
-    getDefaultContactSettings
+    () => initialDraftContact || getDefaultContactSettings()
+  );
+  const [contactCategoriesText, setContactCategoriesText] = useState<string>(
+    (
+      initialDraftContact?.categories && initialDraftContact.categories.length > 0
+        ? initialDraftContact.categories
+        : DEFAULT_CONTACT_CATEGORIES
+    ).join('\n')
   );
   const [contactMessages, setContactMessages] = useState<ContactMessageRecord[]>([]);
+  const [showInboxInPanel, setShowInboxInPanel] = useState(true);
+  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'read' | 'archived'>('all');
 
   useEffect(() => {
     if (!initialDraftConfig) {
@@ -216,30 +238,38 @@ export function AdminDashboard({
     if (!isSuperOrRoot) return;
     setBusy(true);
     try {
-      const [aud, acc, cfgSnaps, adm, em] = await Promise.all([
+      const [aud, acc, cfgSnaps, adm, em, cSettings, cMsgs] = await Promise.all([
         fetchAuditLogs('admin_audit_logs', 80),
         fetchAccessLogs(80),
         fetchConfigSnapshots(60),
         fetchAllAdmins(),
         fetchEmergencyState(),
+        fetchContactSettings(),
+        fetchContactMessages(80),
       ]);
       setAuditLogs(aud);
       setAccessLogs(acc);
       setConfigSnapshots(cfgSnaps);
       setAdminsList(adm);
       setEmergency(em);
+      if (!initialDraftContact) {
+        setContactSettings(cSettings);
+        setContactCategoriesText(
+          (cSettings.categories && cSettings.categories.length > 0
+            ? cSettings.categories
+            : DEFAULT_CONTACT_CATEGORIES
+          ).join('\n')
+        );
+      }
+      setContactMessages(cMsgs);
 
       if (isRoot) {
-        const [rAud, aSnaps, cSettings, cMsgs] = await Promise.all([
+        const [rAud, aSnaps] = await Promise.all([
           fetchAuditLogs('root_audit_logs', 80),
           fetchAnalyticsSnapshots(40),
-          fetchContactSettings(),
-          fetchContactMessages(80),
         ]);
         setRootAuditLogs(rAud);
         setAnalyticsSnapshots(aSnaps);
-        setContactSettings(cSettings);
-        setContactMessages(cMsgs);
       }
     } catch (e) {
       notify('err', e instanceof Error ? e.message : 'تعذر تحميل بيانات الإدارة.');
@@ -277,12 +307,24 @@ export function AdminDashboard({
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean),
+      digitalPortal: normalizeDigitalPortal(draftConfig.sections.digitalPortal),
     },
     officialLinks: draftConfig.officialLinks.map((o) => ({
       ...o,
       logoUrl: normalizeBrandLogoUrl(o.logoUrl),
     })),
   });
+
+  const buildCurrentContactDraft = (): ContactSettings => {
+    const parsedCats = contactCategoriesText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return {
+      ...contactSettings,
+      categories: parsedCats.length > 0 ? parsedCats : [...DEFAULT_CONTACT_CATEGORIES],
+    };
+  };
 
   const downloadJson = (filename: string, data: unknown) => {
     const blob = new Blob([JSON.stringify(data, null, 2)], {
@@ -453,6 +495,8 @@ export function AdminDashboard({
     minRole: 'admin' | 'super_admin' | 'root_admin';
   }[] = [
     { id: 'analytics', label: 'التحليلات العامة', icon: <BarChart3 className="h-4 w-4" />, minRole: 'admin' },
+    { id: 'digital_portal', label: 'البوابة الرقمية', icon: <Compass className="h-4 w-4" />, minRole: 'super_admin' },
+    { id: 'root_contact', label: 'رسائل البريد والتواصل', icon: <Mail className="h-4 w-4" />, minRole: 'super_admin' },
     { id: 'links', label: 'الروابط الرسمية', icon: <Link2 className="h-4 w-4" />, minRole: 'super_admin' },
     { id: 'texts', label: 'النصوص والتنويهات', icon: <FileText className="h-4 w-4" />, minRole: 'super_admin' },
     { id: 'audit_logs', label: 'سجل التعديلات', icon: <History className="h-4 w-4" />, minRole: 'super_admin' },
@@ -463,7 +507,6 @@ export function AdminDashboard({
     { id: 'root_emergency', label: 'التحكم الطارئ والحماية', icon: <ShieldAlert className="h-4 w-4" />, minRole: 'root_admin' },
     { id: 'root_layout', label: 'ترتيب وتخطيط الموقع', icon: <LayoutGrid className="h-4 w-4" />, minRole: 'root_admin' },
     { id: 'root_vault_control', label: 'خزنة المالك والسجلات', icon: <Lock className="h-4 w-4" />, minRole: 'root_admin' },
-    { id: 'root_contact', label: 'البريد ورسائل الزوار', icon: <Mail className="h-4 w-4" />, minRole: 'root_admin' },
   ];
 
   const visibleTabs = tabs.filter((t) => {
@@ -516,7 +559,7 @@ export function AdminDashboard({
             {isSuperOrRoot && (
               <button
                 type="button"
-                onClick={() => onPreviewDraft(buildCurrentDraft())}
+                onClick={() => onPreviewDraft(buildCurrentDraft(), buildCurrentContactDraft())}
                 className="min-h-[40px] px-3.5 py-2 bg-[#FFF1D6] hover:bg-white text-[#5E000B] text-xs font-extrabold eng-btn-radius inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <MonitorPlay className="h-4 w-4" />
@@ -1014,6 +1057,370 @@ export function AdminDashboard({
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2B: DIGITAL PORTAL CONTROL (SUPER ADMIN + ROOT) */}
+        {activeTab === 'digital_portal' && isSuperOrRoot && (
+          <div className="space-y-5">
+            <div className="eng-card-lg p-5 space-y-5">
+              {/* Header + Instant Visibility Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[rgba(94,0,11,0.12)]">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#5E000B]">
+                    إدارة البوابة الرقمية للجنة كلية الهندسة
+                  </h2>
+                  <p className="text-xs text-[#5C3A3E] mt-0.5">
+                    تحكم كامل بإظهار أو إخفاء البوابة، تعديل رابطها، نصوصها، موقعها، وطريقة عرضها على الموقع.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftConfig((p) => ({
+                        ...p,
+                        sections: {
+                          ...p.sections,
+                          digitalPortal: {
+                            ...p.sections.digitalPortal,
+                            enabled: !p.sections.digitalPortal.enabled,
+                          },
+                        },
+                      }))
+                    }
+                    className={`min-h-[40px] px-4 rounded-lg text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                      draftConfig.sections.digitalPortal.enabled
+                        ? 'bg-[#B40014] hover:bg-[#8A000F] text-white'
+                        : 'bg-[#174E2B] hover:bg-[#1f6a3b] text-white'
+                    }`}
+                  >
+                    {draftConfig.sections.digitalPortal.enabled ? (
+                      <>
+                        <EyeOff className="h-4 w-4" />
+                        إخفاء البوابة عن الزوار
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-4 w-4" />
+                        إظهار البوابة للزوار
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftConfig((p) => ({
+                        ...p,
+                        sections: {
+                          ...p.sections,
+                          digitalPortal: { ...DEFAULT_DIGITAL_PORTAL_CONFIG },
+                        },
+                      }))
+                    }
+                    className="min-h-[40px] px-3 py-2 bg-white border border-[rgba(94,0,11,0.2)] text-[#5E000B] eng-btn-radius text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    استعادة الافتراضي
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onPreviewDraft(buildCurrentDraft())}
+                    className="min-h-[40px] px-3.5 py-2 bg-white border border-[#960112] text-[#960112] eng-btn-radius text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MonitorPlay className="h-4 w-4" />
+                    عرض تجريبي قبل التعميم
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      handleSaveConfig(
+                        buildCurrentDraft(),
+                        'تحديث إعدادات البوابة الرقمية',
+                        `تعديل البوابة الرقمية (${draftConfig.sections.digitalPortal.enabled ? 'ظاهرة' : 'مخفية'} - نمط ${draftConfig.sections.digitalPortal.displayMode})`
+                      )
+                    }
+                    className="min-h-[40px] px-4 py-2 bg-[#960112] text-white eng-btn-radius text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Save className="h-4 w-4" />
+                    حفظ وتعميم للجميع
+                  </button>
+                </div>
+              </div>
+
+              {/* Status Banner */}
+              <div
+                className={`rounded-xl p-3 text-xs font-bold flex items-center justify-between gap-2 border ${
+                  draftConfig.sections.digitalPortal.enabled
+                    ? 'bg-[#EDF8F1] text-[#174E2B] border-[#174E2B]/25'
+                    : 'bg-[#FFF5E5] text-[#8A5300] border-[#FFA800]/45'
+                }`}
+              >
+                <span>
+                  {draftConfig.sections.digitalPortal.enabled
+                    ? 'الحالة الحالية في المسودة: البوابة الرقمية ظاهرة ومفعّلة للزوار (اضغط «حفظ وتعميم» لاعتماد التعديلات).'
+                    : 'الحالة الحالية في المسودة: البوابة الرقمية مخفية عن الزوار (اضغط «حفظ وتعميم» لاعتماد الإخفاء).'}
+                </span>
+              </div>
+
+              {/* Text & Link Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    عنوان البوابة الرقمية
+                  </label>
+                  <input
+                    type="text"
+                    value={draftConfig.sections.digitalPortal.title}
+                    onChange={(e) =>
+                      setDraftConfig((p) => ({
+                        ...p,
+                        sections: {
+                          ...p.sections,
+                          digitalPortal: {
+                            ...p.sections.digitalPortal,
+                            title: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-full min-h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-sm font-bold text-[#5E000B]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    رابط البوابة (يُصحح تلقائياً)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={draftConfig.sections.digitalPortal.url}
+                    onBlur={(e) => {
+                      const fixed = normalizeUrl(e.target.value);
+                      setDraftConfig((p) => ({
+                        ...p,
+                        sections: {
+                          ...p.sections,
+                          digitalPortal: {
+                            ...p.sections.digitalPortal,
+                            url: fixed,
+                          },
+                        },
+                      }));
+                    }}
+                    onChange={(e) =>
+                      setDraftConfig((p) => ({
+                        ...p,
+                        sections: {
+                          ...p.sections,
+                          digitalPortal: {
+                            ...p.sections.digitalPortal,
+                            url: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-full min-h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-sm font-semibold text-left"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    نص زر فتح البوابة
+                  </label>
+                  <input
+                    type="text"
+                    value={draftConfig.sections.digitalPortal.buttonText}
+                    onChange={(e) =>
+                      setDraftConfig((p) => ({
+                        ...p,
+                        sections: {
+                          ...p.sections,
+                          digitalPortal: {
+                            ...p.sections.digitalPortal,
+                            buttonText: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-full min-h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-sm font-bold"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-[#5E000B] mb-1">
+                      موقع الظهور في الصفحة
+                    </label>
+                    <select
+                      value={draftConfig.sections.digitalPortal.placement}
+                      onChange={(e) =>
+                        setDraftConfig((p) => ({
+                          ...p,
+                          sections: {
+                            ...p.sections,
+                            digitalPortal: {
+                              ...p.sections.digitalPortal,
+                              placement: e.target.value as DigitalPortalPlacement,
+                            },
+                          },
+                        }))
+                      }
+                      className="w-full min-h-[42px] px-2.5 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-xs font-bold text-[#5E000B]"
+                    >
+                      <option value="bottom_of_page">
+                        في الخانة الأخيرة أسفل الصفحة (تحت التعليمات والشروط)
+                      </option>
+                      <option value="below_eligibility">
+                        مباشرة أسفل قسم التعليمات والشروط
+                      </option>
+                      <option value="with_links">مع قسم القروض والمنح والروابط</option>
+                      <option value="above_calculator">أعلى الحاسبة (مباشرة تحت التنويه)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-[#5E000B] mb-1">
+                      الشعار المرافق للبطاقة
+                    </label>
+                    <select
+                      value={draftConfig.sections.digitalPortal.logoMode}
+                      onChange={(e) =>
+                        setDraftConfig((p) => ({
+                          ...p,
+                          sections: {
+                            ...p.sections,
+                            digitalPortal: {
+                              ...p.sections.digitalPortal,
+                              logoMode: e.target.value as DigitalPortalLogoMode,
+                            },
+                          },
+                        }))
+                      }
+                      className="w-full min-h-[42px] px-2.5 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-xs font-bold text-[#5E000B]"
+                    >
+                      <option value="engineering">شعار لجنة الهندسة (PNG)</option>
+                      <option value="tasharak">شعار تشارك الجديد (PNG)</option>
+                      <option value="icon">أيقونة البوابة الرقمية فقط</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    النص التوضيحي للبوابة
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={draftConfig.sections.digitalPortal.description}
+                    onChange={(e) =>
+                      setDraftConfig((p) => ({
+                        ...p,
+                        sections: {
+                          ...p.sections,
+                          digitalPortal: {
+                            ...p.sections.digitalPortal,
+                            description: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-full p-3 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Display Mode Selector Cards */}
+              <div className="space-y-2">
+                <label className="block text-xs font-extrabold text-[#5E000B]">
+                  طريقة العرض البصرية للبوابة:
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'banner_bottom_cta',
+                        title: 'بطاقة مميزة وزر سفلي',
+                        desc: 'خلفية خمرية فخمة بنص أفقي وزر ذهبي عريض أسفل البطاقة',
+                      },
+                      {
+                        id: 'banner_side_cta',
+                        title: 'شريط خمري بزر جانبي',
+                        desc: 'خلفية خمرية أفقية مع زر فتح ذهبي بارز على الطرف',
+                      },
+                      {
+                        id: 'soft_card',
+                        title: 'بطاقة هادئة متناسقة',
+                        desc: 'بطاقة عاجية متناسقة مع أقسام الحاسبة وشريط عنوان ناعم',
+                      },
+                      {
+                        id: 'minimal_strip',
+                        title: 'شريط مدمج وخفيف',
+                        desc: 'تصميم أفقي مضغوط ومرتب يأخذ مساحة أصغر في الصفحة',
+                      },
+                    ] as { id: DigitalPortalDisplayMode; title: string; desc: string }[]
+                  ).map((modeOpt) => {
+                    const selected =
+                      draftConfig.sections.digitalPortal.displayMode === modeOpt.id;
+                    return (
+                      <button
+                        key={modeOpt.id}
+                        type="button"
+                        onClick={() =>
+                          setDraftConfig((p) => ({
+                            ...p,
+                            sections: {
+                              ...p.sections,
+                              digitalPortal: {
+                                ...p.sections.digitalPortal,
+                                displayMode: modeOpt.id,
+                              },
+                            },
+                          }))
+                        }
+                        className={`text-right rounded-xl p-3 border transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-[#FFF1D6] border-[#960112] ring-2 ring-[#960112]/20'
+                            : 'bg-[#FAF3F2] border-[rgba(94,0,11,0.14)] hover:border-[#960112]/45'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-[#5E000B] flex items-center justify-between gap-2">
+                          <span>{modeOpt.title}</span>
+                          {selected && (
+                            <CheckCircle2 className="h-4 w-4 text-[#960112] shrink-0" />
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] text-[#5C3A3E] leading-relaxed">
+                          {modeOpt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Live Visual Preview Box */}
+              <div className="space-y-2 pt-2 border-t border-[rgba(94,0,11,0.12)]">
+                <div className="flex items-center justify-between text-xs font-extrabold text-[#5E000B]">
+                  <span>معاينة مباشرة لشكل البوابة الرقمية الآن:</span>
+                  {!draftConfig.sections.digitalPortal.enabled && (
+                    <span className="text-[#B40014]">(ملاحظة: البوابة حالياً مخفية عن الزوار)</span>
+                  )}
+                </div>
+                <div className="rounded-2xl bg-[#F4E6E7]/70 p-3 sm:p-4 border border-[rgba(94,0,11,0.14)]">
+                  <DigitalPortalSection
+                    portal={normalizeDigitalPortal(draftConfig.sections.digitalPortal)}
+                    forceShowPreview
+                  />
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -2243,21 +2650,98 @@ export function AdminDashboard({
           </div>
         )}
 
-        {/* TAB 12 (ROOT ONLY): EMAIL TARGET & VISITOR MESSAGES */}
-        {activeTab === 'root_contact' && isRoot && (
+        {/* TAB 12 (SUPER ADMIN + ROOT): COMPREHENSIVE EMAIL & VISITOR MESSAGES CONTROL */}
+        {activeTab === 'root_contact' && isSuperOrRoot && (
           <div className="space-y-5">
             <div className="eng-card-lg p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Header + Instant Enable/Disable Switch + Preview */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[rgba(94,0,11,0.12)]">
                 <div>
                   <h2 className="text-base font-extrabold text-[#5E000B]">
-                    إعدادات البريد الإلكتروني لمراسلات الزوار (للمالك المخفي فقط)
+                    التحكم الشامل بوجود رسائل البريد وإخفائها
                   </h2>
                   <p className="text-xs text-[#5C3A3E] mt-0.5">
-                    حدد البريد الإلكتروني الذي ستصلك عليه رسائل الزوار، وستصل كل رسالة موسومة باسم الموقع لتعرف مصدرها مباشرة.
+                    يملك السوبر أدمن والمالك المخفي الحرية الكاملة بإظهار أو إخفاء نموذج رسائل البريد، معاينته، وتعديل كافة تفاصيله وإدارة الصندوق.
                   </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onPreviewDraft(buildCurrentDraft(), buildCurrentContactDraft())
+                    }
+                    className="min-h-[42px] px-3.5 py-2 bg-white border border-[#960112] text-[#960112] rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MonitorPlay className="h-4 w-4" />
+                    عرض تجريبي قبل التعميم
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const nextEnabled = !contactSettings.contactEnabled;
+                      const nextPayload: ContactSettings = {
+                        ...buildCurrentContactDraft(),
+                        contactEnabled: nextEnabled,
+                      };
+                      setBusy(true);
+                      try {
+                        await saveContactSettings(
+                          nextPayload,
+                          actorLabel,
+                          isRoot ? 'root_admin' : 'super_admin'
+                        );
+                        setContactSettings(nextPayload);
+                        notify(
+                          'ok',
+                          nextEnabled
+                            ? 'تم تشغيل وإظهار رسائل البريد للزوار.'
+                            : 'تم إخفاء رسائل البريد عن الزوار بالكامل.'
+                        );
+                      } catch (e) {
+                        notify('err', e instanceof Error ? e.message : 'تعذر تغيير حالة القسم.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className={`min-h-[42px] px-4 rounded-lg text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                      contactSettings.contactEnabled
+                        ? 'bg-[#B40014] hover:bg-[#8A000F] text-white'
+                        : 'bg-[#174E2B] hover:bg-[#1f6a3b] text-white'
+                    }`}
+                  >
+                    {contactSettings.contactEnabled ? (
+                      <>
+                        <EyeOff className="h-4 w-4" />
+                        إخفاء رسائل البريد عن الزوار
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-4 w-4" />
+                        إظهار رسائل البريد للزوار
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
 
+              <div
+                className={`rounded-xl p-3 text-xs font-bold flex items-center justify-between gap-2 border ${
+                  contactSettings.contactEnabled
+                    ? 'bg-[#EDF8F1] text-[#174E2B] border-[#174E2B]/25'
+                    : 'bg-[#FFF5E5] text-[#8A5300] border-[#FFA800]/45'
+                }`}
+              >
+                <span>
+                  {contactSettings.contactEnabled
+                    ? 'الحالة الحالية: نموذج رسائل البريد ظاهر ومفعّل للزوار في الصفحة الرئيسية.'
+                    : 'الحالة الحالية: نموذج رسائل البريد مخفي تماماً عن الزوار (يمكنك إظهاره أو معاينته متى شئت).'}
+                </span>
+              </div>
+
+              {/* Email Target & Source Tag */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="block font-bold text-[#5E000B] mb-1">
@@ -2291,13 +2775,91 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#FDF5E6] border border-[#FFA800]/50 p-3 text-xs text-[#4A0810] space-y-1">
+              {/* Full Form Content Customization */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">عنوان بطاقة التواصل</label>
+                  <input
+                    type="text"
+                    value={contactSettings.sectionTitle}
+                    onChange={(e) =>
+                      setContactSettings((p) => ({ ...p, sectionTitle: e.target.value }))
+                    }
+                    className="w-full min-h-[40px] px-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">نص زر الإرسال</label>
+                  <input
+                    type="text"
+                    value={contactSettings.submitButtonText}
+                    onChange={(e) =>
+                      setContactSettings((p) => ({ ...p, submitButtonText: e.target.value }))
+                    }
+                    className="w-full min-h-[40px] px-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg font-bold"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    النص التوضيحي أسفل العنوان
+                  </label>
+                  <input
+                    type="text"
+                    value={contactSettings.sectionSubtitle}
+                    onChange={(e) =>
+                      setContactSettings((p) => ({ ...p, sectionSubtitle: e.target.value }))
+                    }
+                    className="w-full min-h-[40px] px-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    النص الإرشادي داخل مربع الرسالة
+                  </label>
+                  <input
+                    type="text"
+                    value={contactSettings.messagePlaceholder}
+                    onChange={(e) =>
+                      setContactSettings((p) => ({ ...p, messagePlaceholder: e.target.value }))
+                    }
+                    className="w-full min-h-[40px] px-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    رسالة التأكيد التي تظهر للطالب بعد الإرسال
+                  </label>
+                  <input
+                    type="text"
+                    value={contactSettings.successMessage}
+                    onChange={(e) =>
+                      setContactSettings((p) => ({ ...p, successMessage: e.target.value }))
+                    }
+                    className="w-full min-h-[40px] px-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block font-bold text-[#5E000B] mb-1">
+                    تصنيفات الرسائل المتاحة للزائر (سطر لكل تصنيف)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={contactCategoriesText}
+                    onChange={(e) => setContactCategoriesText(e.target.value)}
+                    className="w-full p-3 bg-white border border-[rgba(94,0,11,0.22)] rounded-lg leading-relaxed"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#FAF3F2] border border-[#FFA800]/50 p-3 text-xs text-[#4A0810] space-y-1">
                 <div className="font-extrabold">معاينة عنوان الرسالة عند وصولها إلى بريدك:</div>
                 <div className="font-bold text-[#960112]">
                   [{contactSettings.emailSourceLabel.trim() || DEFAULT_EMAIL_SOURCE_LABEL}] عنوان رسالة الزائر — من: اسم المرسل
-                </div>
-                <div className="text-[11px] text-[#5C3A3E]">
-                  كما تحتوي الرسالة على حقل مخصص باسم «مصدر الرسالة: {contactSettings.emailSourceLabel.trim() || DEFAULT_EMAIL_SOURCE_LABEL}» بالإضافة إلى حفظ نسخة احتياطية هنا داخل خزنة المالك.
                 </div>
               </div>
 
@@ -2309,7 +2871,7 @@ export function AdminDashboard({
                     setContactSettings((p) => ({ ...p, contactEnabled: e.target.checked }))
                   }
                 />
-                تفعيل نموذج المراسلة للزوار في الصفحة الرئيسية للموقع
+                إظهار وتفعيل قسم المراسلة للزوار في الصفحة الرئيسية
               </label>
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -2322,11 +2884,16 @@ export function AdminDashboard({
                       notify('err', 'يرجى إدخال صيغة بريد إلكتروني صحيحة أو ترك الحقل فارغاً.');
                       return;
                     }
+                    const nextPayload = buildCurrentContactDraft();
                     setBusy(true);
                     try {
-                      await saveContactSettings(contactSettings, actorLabel);
+                      await saveContactSettings(
+                        nextPayload,
+                        actorLabel,
+                        isRoot ? 'root_admin' : 'super_admin'
+                      );
                       await loadGovernanceData();
-                      notify('ok', 'تم حفظ إعدادات البريد ووسم المصدر بنجاح.');
+                      notify('ok', 'تم حفظ كافة إعدادات البريد وتفاصيل النموذج بنجاح.');
                     } catch (e) {
                       notify('err', e instanceof Error ? e.message : 'تعذر حفظ إعدادات البريد.');
                     } finally {
@@ -2336,7 +2903,7 @@ export function AdminDashboard({
                   className="min-h-[42px] px-4 bg-[#960112] hover:bg-[#5E000B] text-white rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Save className="h-4 w-4" />
-                  حفظ إعدادات البريد
+                  حفظ كافة الإعدادات
                 </button>
 
                 <button
@@ -2381,134 +2948,303 @@ export function AdminDashboard({
                   <Send className="h-4 w-4" />
                   إرسال رسالة تجريبية لتفعيل الإيميل
                 </button>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const def = getDefaultContactSettings();
+                    setContactSettings((prev) => ({
+                      ...def,
+                      contactEnabled: prev.contactEnabled,
+                      recipientEmail: prev.recipientEmail,
+                    }));
+                    setContactCategoriesText(DEFAULT_CONTACT_CATEGORIES.join('\n'));
+                    notify('ok', 'تم استرجاع النصوص الافتراضية للنموذج؛ اضغط حفظ لتثبيتها.');
+                  }}
+                  className="min-h-[42px] px-4 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-xs font-bold text-[#5E000B] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  استعادة النصوص الافتراضية
+                </button>
+              </div>
+
+              {/* Live Embedded Preview */}
+              <div className="space-y-2 pt-3 border-t border-[rgba(94,0,11,0.12)]">
+                <div className="flex items-center justify-between text-xs font-extrabold text-[#5E000B]">
+                  <span>معاينة مباشرة لقسم رسائل البريد كما سيظهر للزوار:</span>
+                  {!contactSettings.contactEnabled && (
+                    <span className="text-[#B40014]">(مخفي حالياً عن الزوار)</span>
+                  )}
+                </div>
+                <div className="rounded-2xl bg-[#F4E6E7]/70 p-3 sm:p-4 border border-[rgba(94,0,11,0.14)]">
+                  <ContactSection
+                    settings={{
+                      ...buildCurrentContactDraft(),
+                      contactEnabled: true,
+                    }}
+                  />
+                </div>
               </div>
             </div>
 
             <div className="eng-card-lg p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 text-xs">
                   <h2 className="text-base font-extrabold text-[#5E000B]">
                     صندوق رسائل الزوار الواردة
                   </h2>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#960112] text-white text-[11px] font-bold">
+                  <span className="text-[#5C3A3E]">·</span>
+                  <span className="font-bold text-[#960112]">
                     {toArabicDigits(contactMessages.filter((m) => m.status === 'unread').length)} غير مقروءة
                   </span>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={loadGovernanceData}
-                  className="min-h-[36px] px-3 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-xs font-bold text-[#5E000B] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  تحديث الرسائل
-                </button>
-              </div>
 
-              <div className="space-y-3">
-                {contactMessages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`eng-card-md p-4 space-y-2 text-xs ${
-                      msg.status === 'unread' ? 'border-r-4 border-r-[#960112]' : 'opacity-90'
-                    }`}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowInboxInPanel((v) => !v)}
+                    className="min-h-[36px] px-3 bg-[#FFF1D6] border border-[#FFA800] rounded-lg text-xs font-bold text-[#5E000B] inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-extrabold text-[#5E000B]">{msg.subject}</span>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              msg.status === 'unread'
-                                ? 'bg-[#960112] text-white'
-                                : 'bg-[#EEE4E2] text-[#5C3A3E]'
-                            }`}
-                          >
-                            {msg.status === 'unread' ? 'جديدة' : 'مقروءة'}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-[#FFF1D6] text-[#4A0810] text-[10px] font-bold">
-                            {msg.category}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              msg.emailDelivered
-                                ? 'bg-[#EDF8F1] text-[#174E2B]'
-                                : 'bg-[#FFF5E5] text-[#8A5300]'
-                            }`}
-                          >
-                            {msg.emailDelivered ? 'وصلت للبريد' : 'محفوظة في الخزنة'}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-[#5C3A3E]">
-                          المرسل: <strong className="text-[#23080B]">{msg.senderName}</strong> · وسيلة الرد:{' '}
-                          <span dir="ltr" className="font-bold text-[#5E000B]">
-                            {msg.replyContact}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-[#5C3A3E]">
-                          المصدر: <strong>{msg.sourceLabel}</strong> · {formatDateArabic(msg.createdAtMs)}
-                        </div>
-                      </div>
+                    {showInboxInPanel ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        إخفاء قائمة الرسائل
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        إظهار قائمة الرسائل ({toArabicDigits(contactMessages.length)})
+                      </>
+                    )}
+                  </button>
 
-                      <div className="flex items-center gap-1.5">
-                        {msg.status === 'unread' && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              setBusy(true);
-                              try {
-                                await updateContactMessageStatus(msg.id, 'read');
-                                setContactMessages((prev) =>
-                                  prev.map((x) => (x.id === msg.id ? { ...x, status: 'read' } : x))
-                                );
-                              } catch (e) {
-                                notify('err', e instanceof Error ? e.message : 'تعذر تحديث الحالة.');
-                              } finally {
-                                setBusy(false);
-                              }
-                            }}
-                            className="min-h-[32px] px-2.5 bg-[#174E2B] text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            تحديد كمقروءة
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            try {
-                              await deleteContactMessage(msg.id, actorLabel);
-                              setContactMessages((prev) => prev.filter((x) => x.id !== msg.id));
-                              notify('ok', 'تم حذف الرسالة.');
-                            } catch (e) {
-                              notify('err', e instanceof Error ? e.message : 'تعذر حذف الرسالة.');
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          className="min-h-[32px] px-2.5 bg-[#B40014] text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          حذف
-                        </button>
-                      </div>
-                    </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={loadGovernanceData}
+                    className="min-h-[36px] px-3 bg-white border border-[rgba(94,0,11,0.2)] rounded-lg text-xs font-bold text-[#5E000B] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    تحديث الرسائل
+                  </button>
 
-                    <p className="rounded-lg bg-white/90 border border-[rgba(94,0,11,0.12)] p-3 text-xs text-[#23080B] leading-relaxed whitespace-pre-wrap">
-                      {msg.message}
-                    </p>
-                  </div>
-                ))}
-
-                {!contactMessages.length && (
-                  <p className="text-xs text-[#5C3A3E] py-4 text-center">
-                    لا توجد رسائل من الزوار حتى الآن.
-                  </p>
-                )}
+                  {contactMessages.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const removed = await deleteAllContactMessages(
+                            contactMessages,
+                            actorLabel,
+                            isRoot ? 'root_admin' : 'super_admin'
+                          );
+                          setContactMessages([]);
+                          notify('ok', `تم حذف ${toArabicDigits(removed)} رسالة من الصندوق.`);
+                        } catch (e) {
+                          notify('err', e instanceof Error ? e.message : 'تعذر حذف الرسائل.');
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="min-h-[36px] px-3 bg-[#B40014] text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      حذف جميع الرسائل
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {showInboxInPanel && (
+                <>
+                  {/* Inbox Status Filter */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        ['all', 'الكل'],
+                        ['unread', 'الجديدة'],
+                        ['read', 'المقروءة'],
+                        ['archived', 'المؤرشفة'],
+                      ] as ['all' | 'unread' | 'read' | 'archived', string][]
+                    ).map(([fKey, fLabel]) => (
+                      <button
+                        key={fKey}
+                        type="button"
+                        onClick={() => setInboxFilter(fKey)}
+                        className={`min-h-[34px] px-3 rounded-lg text-xs font-bold cursor-pointer ${
+                          inboxFilter === fKey
+                            ? 'bg-[#960112] text-white'
+                            : 'bg-[#FAF3F2] text-[#5E000B] border border-[rgba(94,0,11,0.14)]'
+                        }`}
+                      >
+                        {fLabel}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-3">
+                    {contactMessages
+                      .filter((m) => (inboxFilter === 'all' ? true : m.status === inboxFilter))
+                      .map((msg) => (
+                        <div
+                          key={msg.id}
+                          className={`eng-card-md p-4 space-y-2 text-xs ${
+                            msg.status === 'unread'
+                              ? 'border-[#960112]/45 bg-[#FFF9F8]'
+                              : 'opacity-90'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-1">
+                              <div className="text-sm font-extrabold text-[#5E000B]">
+                                {msg.subject}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#5C3A3E]">
+                                <span
+                                  className={`font-bold ${
+                                    msg.status === 'unread'
+                                      ? 'text-[#960112]'
+                                      : 'text-[#5C3A3E]'
+                                  }`}
+                                >
+                                  {msg.status === 'unread'
+                                    ? 'جديدة'
+                                    : msg.status === 'archived'
+                                    ? 'مؤرشفة'
+                                    : 'مقروءة'}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-semibold">{msg.category}</span>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className={`font-bold ${
+                                    msg.emailDelivered ? 'text-[#174E2B]' : 'text-[#8A5300]'
+                                  }`}
+                                >
+                                  {msg.emailDelivered ? 'وصلت للبريد' : 'محفوظة بالصندوق'}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#5C3A3E]">
+                                المرسل: <strong className="text-[#23080B]">{msg.senderName}</strong> · وسيلة الرد:{' '}
+                                <span dir="ltr" className="font-bold text-[#5E000B]">
+                                  {msg.replyContact}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#5C3A3E]">
+                                المصدر: <strong>{msg.sourceLabel}</strong> ·{' '}
+                                {formatDateArabic(msg.createdAtMs)}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {msg.status === 'unread' && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    try {
+                                      await updateContactMessageStatus(msg.id, 'read');
+                                      setContactMessages((prev) =>
+                                        prev.map((x) =>
+                                          x.id === msg.id ? { ...x, status: 'read' } : x
+                                        )
+                                      );
+                                    } catch (e) {
+                                      notify(
+                                        'err',
+                                        e instanceof Error ? e.message : 'تعذر تحديث الحالة.'
+                                      );
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                  className="min-h-[32px] px-2.5 bg-[#174E2B] text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  تحديد كمقروءة
+                                </button>
+                              )}
+
+                              {msg.status !== 'archived' && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    try {
+                                      await updateContactMessageStatus(msg.id, 'archived');
+                                      setContactMessages((prev) =>
+                                        prev.map((x) =>
+                                          x.id === msg.id ? { ...x, status: 'archived' } : x
+                                        )
+                                      );
+                                    } catch (e) {
+                                      notify(
+                                        'err',
+                                        e instanceof Error ? e.message : 'تعذر الأرشفة.'
+                                      );
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                  className="min-h-[32px] px-2.5 bg-white border border-[rgba(94,0,11,0.2)] text-[#5E000B] rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  أرشفة
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    await deleteContactMessage(
+                                      msg.id,
+                                      actorLabel,
+                                      isRoot ? 'root_admin' : 'super_admin'
+                                    );
+                                    setContactMessages((prev) =>
+                                      prev.filter((x) => x.id !== msg.id)
+                                    );
+                                    notify('ok', 'تم حذف الرسالة.');
+                                  } catch (e) {
+                                    notify(
+                                      'err',
+                                      e instanceof Error ? e.message : 'تعذر حذف الرسالة.'
+                                    );
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                                className="min-h-[32px] px-2.5 bg-[#B40014] text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                حذف
+                              </button>
+                            </div>
+                          </div>
+
+                          <p className="rounded-lg bg-white border border-[rgba(94,0,11,0.12)] p-3 text-xs text-[#23080B] leading-relaxed whitespace-pre-wrap">
+                            {msg.message}
+                          </p>
+                        </div>
+                      ))}
+
+                    {!contactMessages.filter((m) =>
+                      inboxFilter === 'all' ? true : m.status === inboxFilter
+                    ).length && (
+                      <p className="text-xs text-[#5C3A3E] py-4 text-center">
+                        لا توجد رسائل مطابقة حالياً.
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}

@@ -22,6 +22,31 @@ export interface SiteLayoutConfig {
   showFooterLogos: boolean;
 }
 
+export type DigitalPortalDisplayMode =
+  | 'banner_bottom_cta'
+  | 'banner_side_cta'
+  | 'soft_card'
+  | 'minimal_strip';
+
+export type DigitalPortalPlacement =
+  | 'bottom_of_page'
+  | 'below_eligibility'
+  | 'with_links'
+  | 'above_calculator';
+
+export type DigitalPortalLogoMode = 'engineering' | 'tasharak' | 'icon';
+
+export interface DigitalPortalConfig {
+  enabled: boolean;
+  title: string;
+  description: string;
+  url: string;
+  buttonText: string;
+  displayMode: DigitalPortalDisplayMode;
+  placement: DigitalPortalPlacement;
+  logoMode: DigitalPortalLogoMode;
+}
+
 export interface SiteSectionsConfig {
   heroTitle: string;
   calculatorTitle: string;
@@ -29,6 +54,7 @@ export interface SiteSectionsConfig {
   eligibilityTitle: string;
   linksTitle: string;
   eligibilityItems: string[];
+  digitalPortal: DigitalPortalConfig;
 }
 
 export interface CalculatorSiteConfig {
@@ -68,6 +94,18 @@ export function normalizeBrandLogoUrl(url?: string): string {
   return url;
 }
 
+export const DEFAULT_DIGITAL_PORTAL_CONFIG: DigitalPortalConfig = {
+  enabled: true,
+  title: 'البوابة الرقمية للجنة كلية الهندسة',
+  description:
+    'منصة موحدة تضم الروابط الطلابية، الدوسيات، الخدمات الأكاديمية، ومصادر لجنة كلية الهندسة في مكان واحد',
+  url: 'https://ourlink-lajneh2.vercel.app/',
+  buttonText: 'افتح البوابة الرقمية',
+  displayMode: 'banner_bottom_cta',
+  placement: 'bottom_of_page',
+  logoMode: 'engineering',
+};
+
 export const DEFAULT_CALCULATOR_CONFIG: CalculatorSiteConfig = {
   siteName: 'حاسبة المعدل الجامعي الشاملة',
   subtitle: 'لجنة كلية الهندسة • التجمع الشبابي تشارك — لطلبة الكليات والجامعات الحكومية الأردنية',
@@ -86,6 +124,7 @@ export const DEFAULT_CALCULATOR_CONFIG: CalculatorSiteConfig = {
       'عند اختيار مساق «معاد» يتم استبدال العلامة القديمة بالعلامة الجديدة في المعدل التراكمي دون مضاعفة الساعات.',
       'تُعرض جميع النتائج بأرقام واضحة ومحاذاة جدولية، مع إمكانية طباعة شهادة نتيجة أو تنزيل نسخة للعمل دون إنترنت.',
     ],
+    digitalPortal: DEFAULT_DIGITAL_PORTAL_CONFIG,
   },
   officialLinks: [
     {

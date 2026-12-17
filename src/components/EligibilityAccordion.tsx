@@ -18,15 +18,15 @@ export function EligibilityAccordion({ title, generalItems, university }: Eligib
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
-        className="eng-section-bar w-full px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-right text-white cursor-pointer"
+        className="eng-section-bar-soft w-full px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-right hover:bg-[#F3E2E0]/80 transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <span className="inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFA800] text-[#23080B] shadow-xs">
+          <span className="inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[#960112] text-[#FFA800] shadow-xs">
             <BookOpenCheck className="h-4 w-4 sm:h-5 sm:w-5" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-lg font-bold text-white truncate">{title}</h2>
-            <p className="text-[11px] sm:text-xs text-[#FFF1D6]/90 truncate">
+            <h2 className="text-sm sm:text-lg font-extrabold text-[#5E000B] truncate">{title}</h2>
+            <p className="text-[11px] sm:text-xs text-[#5C3A3E] truncate">
               {university.name} · سلم{' '}
               {university.scaleType === 'percentage'
                 ? '100%'
@@ -35,7 +35,7 @@ export function EligibilityAccordion({ title, generalItems, university }: Eligib
           </div>
         </div>
         <ChevronDown
-          className={`h-5 w-5 shrink-0 text-[#FFA800] eng-accordion-chevron ${isOpen ? 'is-open' : ''}`}
+          className={`h-5 w-5 shrink-0 text-[#960112] eng-accordion-chevron ${isOpen ? 'is-open' : ''}`}
         />
       </button>
 

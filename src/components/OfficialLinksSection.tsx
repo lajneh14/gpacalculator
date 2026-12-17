@@ -30,8 +30,13 @@ export function OfficialLinksSection({ title, links }: OfficialLinksSectionProps
 
   return (
     <section className="eng-card-lg overflow-hidden no-print">
-      <div className="eng-section-bar px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-white flex items-center justify-between gap-2">
-        <h2 className="text-sm sm:text-lg font-bold text-white">{title}</h2>
+      <div className="eng-section-bar-soft px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#960112] text-[#FFA800]">
+            <Globe className="h-4 w-4 sm:h-5 sm:w-5" />
+          </span>
+          <h2 className="text-sm sm:text-lg font-extrabold text-[#5E000B] truncate">{title}</h2>
+        </div>
       </div>
 
       <div className="p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
@@ -44,9 +49,9 @@ export function OfficialLinksSection({ title, links }: OfficialLinksSectionProps
               href={safeUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex items-center gap-3 rounded-xl border border-[rgba(94,0,11,0.18)] bg-gradient-to-l from-[#FFFDF9] to-[#FBF1EE] p-3 sm:p-3.5 transition-all duration-200 hover:border-[#960112] hover:bg-[#FFF5EC] hover:shadow-sm"
+              className="group flex items-center gap-3 rounded-xl border border-[rgba(94,0,11,0.14)] bg-[#FAF3F2] p-3 sm:p-3.5 transition-all duration-200 hover:border-[#960112] hover:bg-[#F5E6E4] hover:shadow-xs"
             >
-              <div className="h-11 w-11 sm:h-12 sm:w-12 shrink-0 rounded-xl border border-[rgba(94,0,11,0.16)] bg-white flex items-center justify-center overflow-hidden p-1.5">
+              <div className="h-11 w-11 sm:h-12 sm:w-12 shrink-0 rounded-xl border border-[rgba(94,0,11,0.14)] bg-white flex items-center justify-center overflow-hidden p-1.5">
                 {item.logoUrl ? (
                   <img
                     src={item.logoUrl}

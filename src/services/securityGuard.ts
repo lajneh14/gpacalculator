@@ -123,7 +123,7 @@ export function installRuntimeProtection(onDevToolsDetected: (detected: boolean)
     }
     const widthDiff = window.outerWidth - window.innerWidth;
     const heightDiff = window.outerHeight - window.innerHeight;
-    if (window.self === window.top && (widthDiff > 180 || heightDiff > 200)) {
+    if (window.self === window.top && (widthDiff > 280 || heightDiff > 280)) {
       onDevToolsDetected(true);
     } else {
       onDevToolsDetected(false);

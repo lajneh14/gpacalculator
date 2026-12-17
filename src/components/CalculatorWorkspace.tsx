@@ -236,7 +236,7 @@ export function CalculatorWorkspace({
       const includeCumulative = state.mode === 'cumulative_and_semester';
 
       return (
-        <div key="mode" className="space-y-2 sm:space-y-3 pt-3 sm:pt-4 border-t border-[rgba(94,0,11,0.12)]">
+        <div key="mode" className="space-y-2 sm:space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <label className="text-xs sm:text-base font-bold text-[#5E000B] flex items-center gap-1.5 sm:gap-2">
               <span className="inline-flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-md bg-[#960112] text-white text-[11px] sm:text-xs tabular-nums-strict">
@@ -252,7 +252,7 @@ export function CalculatorWorkspace({
             </span>
           </div>
 
-          <div className="rounded-xl border border-[rgba(94,0,11,0.18)] bg-[#FDF3EA]/80 p-2.5 sm:p-3.5 space-y-2">
+          <div className="rounded-xl border border-[rgba(94,0,11,0.14)] bg-[#FAF3F2] p-2.5 sm:p-3.5 space-y-2">
             <div className="text-[11px] sm:text-sm font-bold text-[#5E000B]">
               الحساب الرسمي المعتمد: المعدل الفصلي
             </div>
@@ -297,7 +297,7 @@ export function CalculatorWorkspace({
       return (
         <div
           key="previous"
-          className="eng-reveal space-y-2 sm:space-y-3 pt-3 sm:pt-4 border-t border-[rgba(94,0,11,0.12)]"
+          className="eng-reveal space-y-2 sm:space-y-3"
         >
           <label className="text-xs sm:text-base font-bold text-[#5E000B] flex items-center gap-1.5 sm:gap-2">
             <span className="inline-flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-md bg-[#960112] text-white text-[11px] sm:text-xs tabular-nums-strict">
@@ -361,7 +361,7 @@ export function CalculatorWorkspace({
       return (
         <div
           key="target"
-          className="eng-reveal space-y-2 sm:space-y-3 pt-3 sm:pt-4 border-t border-[rgba(94,0,11,0.12)]"
+          className="eng-reveal space-y-2 sm:space-y-3"
         >
           <label className="text-xs sm:text-base font-bold text-[#5E000B] flex items-center gap-1.5 sm:gap-2">
             <span className="inline-flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-md bg-[#960112] text-white text-[11px] sm:text-xs tabular-nums-strict">
@@ -433,7 +433,7 @@ export function CalculatorWorkspace({
     const usePercentageField = university.scaleType === 'percentage';
 
     return (
-      <div key="courses" className="space-y-2.5 sm:space-y-3 pt-3 sm:pt-4 border-t border-[rgba(94,0,11,0.12)]">
+      <div key="courses" className="space-y-2.5 sm:space-y-3">
         <div className="flex items-center justify-between gap-2">
           <label className="text-xs sm:text-base font-bold text-[#5E000B] flex items-center gap-1.5 sm:gap-2">
             <span className="inline-flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-md bg-[#960112] text-white text-[11px] sm:text-xs tabular-nums-strict">
@@ -456,10 +456,10 @@ export function CalculatorWorkspace({
           {state.courses.map((course, idx) => (
             <div
               key={course.id}
-              className={`eng-reveal rounded-xl border p-2.5 sm:p-3.5 space-y-2 shadow-sm transition-colors ${
+              className={`eng-reveal rounded-xl border p-2.5 sm:p-3.5 space-y-2 shadow-xs transition-colors ${
                 course.isRetake
-                  ? 'border-[#960112]/55 bg-gradient-to-br from-[#F2DCDA] to-[#E7C6C4] ring-1 ring-[#FFA800]/50'
-                  : 'border-[rgba(94,0,11,0.34)] bg-gradient-to-br from-[#EFE0DE] to-[#E5CCCA]'
+                  ? 'border-[#960112]/50 bg-gradient-to-br from-[#F4DCDE] to-[#EAD0D2] ring-1 ring-[#FFA800]/55'
+                  : 'border-[rgba(94,0,11,0.22)] bg-gradient-to-br from-[#F3E5E4] to-[#EBD8D7]'
               }`}
             >
               {/* Row 1: Course Name + Compact Retake Toggle right next to it + Delete */}
@@ -638,7 +638,7 @@ export function CalculatorWorkspace({
               {toArabicDigits(Math.round(result.completionRatio * 100))}%
             </span>
           </div>
-          <div className="h-2 sm:h-2.5 w-full rounded-full bg-[#FDF3EA] border border-[rgba(94,0,11,0.16)] overflow-hidden">
+          <div className="h-2 sm:h-2.5 w-full rounded-full bg-[#F5EAE8] border border-[rgba(94,0,11,0.14)] overflow-hidden">
             <div
               className="h-full w-full eng-progress-fill rounded-full"
               style={{
@@ -651,14 +651,26 @@ export function CalculatorWorkspace({
           </div>
         </div>
 
-        {/* Dynamic Questions */}
-        <div className="space-y-3.5 sm:space-y-4">
+        {/* Dynamic Questions separated by clear maroon horizontal lines */}
+        <div>
           {questionOrder.map((key) => {
             if (key === 'previous' && state.mode === 'semester_only') {
               return null;
             }
             visibleStepIndex += 1;
-            return renderQuestionBlock(key, visibleStepIndex);
+            const showMaroonDivider = visibleStepIndex > 1;
+            return (
+              <div
+                key={`wrap-${key}`}
+                className={
+                  showMaroonDivider
+                    ? 'mt-4 pt-4 sm:mt-5 sm:pt-5 border-t-2 border-[#960112]/75'
+                    : ''
+                }
+              >
+                {renderQuestionBlock(key, visibleStepIndex)}
+              </div>
+            );
           })}
         </div>
       </div>
@@ -704,52 +716,117 @@ export function CalculatorWorkspace({
           </div>
         )}
 
-        <div className="relative z-10 p-3.5 sm:p-5 space-y-3 sm:space-y-4">
-          {/* Primary Score Box */}
-          <div className="rounded-2xl bg-gradient-to-br from-[#4D0009] via-[#960112] to-[#73010D] p-3.5 sm:p-5 text-white border-b-4 border-[#FFA800] shadow-sm">
-            <div className="text-[11px] sm:text-xs text-[#FFF1D6]/90 font-semibold">
-              {result.mode === 'semester_only'
+        <div className="relative z-10 p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
+          {/* Redesigned Primary Score Showcase: Radial Academic Dial + Standing Summary */}
+          {(() => {
+            const pct = result.isValid
+              ? Math.max(0, Math.min(100, result.scalePercent))
+              : 0;
+            const radius = 48;
+            const circumference = 2 * Math.PI * radius;
+            const dashOffset = circumference - (pct / 100) * circumference;
+            const maxScaleLabel =
+              university.scaleType === 'percentage'
+                ? '١٠٠٪'
+                : toArabicDigits(university.maxScale.toFixed(2));
+            const scoreTitle =
+              result.mode === 'semester_only'
                 ? 'المعدل الفصلي المحسوب'
                 : result.mode === 'target_planner'
                 ? 'المعدل الفصلي المطلوب للهدف'
-                : 'المعدل التراكمي الجديد'}
-            </div>
+                : 'المعدل التراكمي الجديد';
 
-            <div className="mt-1.5 sm:mt-2 flex items-baseline justify-between gap-3">
-              <div className="text-3xl sm:text-5xl font-extrabold tabular-nums-strict text-[#FFA800]">
-                {result.isValid
-                  ? formatGpaArabic(animatedPrimary, university.scaleType)
-                  : '—'}
-              </div>
-              <div className="text-left">
-                <div className="text-[11px] sm:text-xs text-white/80">التقدير العام</div>
-                <div className="text-xs sm:text-base font-bold text-white">
-                  {result.standingLabel}
+            return (
+              <div className="rounded-2xl bg-gradient-to-bl from-[#FFFDF9] via-[#FAF2EF] to-[#F3E1E2] border border-[#960112]/25 p-3.5 sm:p-5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#960112]/20 text-[11px] sm:text-xs font-bold text-[#5C3A3E]">
+                  <span className="text-[#5E000B] font-extrabold">{scoreTitle}</span>
+                  <span className="tabular-nums-strict">
+                    {university.shortName} · من {maxScaleLabel}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-3 sm:gap-5">
+                  {/* Radial Circular Progress Ring */}
+                  <div className="relative h-[108px] w-[108px] sm:h-[124px] sm:w-[124px] shrink-0 flex items-center justify-center">
+                    <svg
+                      viewBox="0 0 120 120"
+                      className="h-full w-full -rotate-90"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <linearGradient id="gpaRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#960112" />
+                          <stop offset="100%" stopColor="#FFA800" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r={radius}
+                        fill="none"
+                        stroke="rgba(94, 0, 11, 0.13)"
+                        strokeWidth="10"
+                      />
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r={radius}
+                        fill="none"
+                        stroke="url(#gpaRingGrad)"
+                        strokeWidth="10"
+                        strokeLinecap="round"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={dashOffset}
+                        style={{
+                          transition: 'stroke-dashoffset 600ms cubic-bezier(0.16, 1, 0.3, 1)',
+                        }}
+                      />
+                    </svg>
+
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="text-xl sm:text-2xl font-extrabold tabular-nums-strict text-[#5E000B] leading-none">
+                        {result.isValid
+                          ? formatGpaArabic(animatedPrimary, university.scaleType)
+                          : '—'}
+                      </span>
+                      <span className="mt-1 text-[10px] sm:text-[11px] font-bold text-[#5C3A3E] tabular-nums-strict">
+                        من {maxScaleLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Standing & Achievement Summary */}
+                  <div className="min-w-0 flex-1 space-y-2 text-right">
+                    <div>
+                      <div className="text-[11px] sm:text-xs font-semibold text-[#5C3A3E]">
+                        التقدير العام
+                      </div>
+                      <div className="text-lg sm:text-2xl font-extrabold text-[#960112] leading-tight mt-0.5">
+                        {result.isValid ? result.standingLabel : 'بانتظار إكمال البيانات'}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs font-bold text-[#4A0810] tabular-nums-strict">
+                      <span>نسبة التحصيل: {toArabicDigits(Math.round(pct))}٪</span>
+                      {result.isValid && result.gpaDelta !== null && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              result.gpaDelta >= 0 ? 'text-[#174E2B]' : 'text-[#B40014]'
+                            }
+                          >
+                            التغير: {result.gpaDelta >= 0 ? '+' : ''}
+                            {toArabicDigits(result.gpaDelta.toFixed(2))}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-
-            {/* Gold Meter Gauge */}
-            <div className="mt-3 sm:mt-4 space-y-1">
-              <div className="h-2 sm:h-2.5 w-full rounded-full bg-black/30 overflow-hidden">
-                <div
-                  className="h-full w-full eng-gauge-fill rounded-full bg-gradient-to-l from-[#FFA800] to-[#FFD26A]"
-                  style={{
-                    transform: `scaleX(${result.isValid ? Math.max(0.03, result.scalePercent / 100) : 0})`,
-                  }}
-                />
-              </div>
-              <div className="flex justify-between text-[10px] sm:text-[11px] text-white/80 tabular-nums-strict">
-                <span>{toArabicDigits(0)}</span>
-                <span>
-                  الحد الأعلى:{' '}
-                  {university.scaleType === 'percentage'
-                    ? '100%'
-                    : toArabicDigits(university.maxScale.toFixed(2))}
-                </span>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Validation Errors */}
           {!result.isValid && result.errors.length > 0 && (
@@ -778,62 +855,56 @@ export function CalculatorWorkspace({
             </div>
           )}
 
-          {/* Breakdown KPIs */}
+          {/* Breakdown KPIs: Semester GPA & Registered Hours ALWAYS Side-by-Side */}
           {result.isValid && (
-            <div className="space-y-1.5 sm:space-y-2">
-              {[
-                {
-                  icon: <TrendingUp className="h-4 w-4 text-[#960112]" />,
-                  label: 'المعدل الفصلي',
-                  value:
-                    result.mode === 'target_planner'
-                      ? formatGpaArabic(result.targetRequiredSemesterGpa ?? 0, university.scaleType)
-                      : formatGpaArabic(result.semesterGpa, university.scaleType),
-                },
-                ...(result.mode !== 'semester_only'
-                  ? [
-                      {
-                        icon: <Award className="h-4 w-4 text-[#FFA800]" />,
-                        label: 'المعدل التراكمي',
-                        value: formatGpaArabic(result.cumulativeGpa, university.scaleType),
-                      },
-                    ]
-                  : []),
-                {
-                  icon: <Layers className="h-4 w-4 text-[#5E000B]" />,
-                  label:
-                    result.mode === 'semester_only'
-                      ? 'ساعات الفصل المسجلة'
-                      : 'ساعات الفصل / الإجمالي',
-                  value:
-                    result.mode === 'semester_only'
-                      ? `${toArabicDigits(result.semesterCredits)} ساعة`
-                      : `${toArabicDigits(result.semesterCredits)} / ${toArabicDigits(result.totalCumulativeCredits)} ساعة`,
-                },
-                ...(result.gpaDelta !== null
-                  ? [
-                      {
-                        icon: <RefreshCw className="h-4 w-4 text-[#174E2B]" />,
-                        label: 'مقدار التغير عن التراكمي السابق',
-                        value: `${result.gpaDelta >= 0 ? '+' : ''}${toArabicDigits(result.gpaDelta.toFixed(2))}`,
-                      },
-                    ]
-                  : []),
-              ].map((row, idx) => (
-                <div
-                  key={row.label}
-                  style={{ animationDelay: `${idx * 55}ms` }}
-                  className="eng-breakdown-row flex items-center justify-between gap-2 rounded-xl border border-[rgba(94,0,11,0.16)] bg-[#FDF3EA]/65 px-3 py-2 sm:px-3.5 sm:py-2.5"
-                >
-                  <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#5C3A3E]">
-                    {row.icon}
-                    <span>{row.label}</span>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+                <div className="eng-breakdown-row rounded-xl border border-[rgba(94,0,11,0.16)] bg-[#FAF3F2] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                  <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[#5C3A3E]">
+                    <TrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#960112] shrink-0" />
+                    <span className="truncate">المعدل الفصلي</span>
                   </div>
-                  <span className="text-xs sm:text-base font-extrabold tabular-nums-strict text-[#5E000B]">
-                    {row.value}
-                  </span>
+                  <div className="mt-1 text-base sm:text-xl font-extrabold tabular-nums-strict text-[#5E000B]">
+                    {result.mode === 'target_planner'
+                      ? formatGpaArabic(result.targetRequiredSemesterGpa ?? 0, university.scaleType)
+                      : formatGpaArabic(result.semesterGpa, university.scaleType)}
+                  </div>
                 </div>
-              ))}
+
+                <div className="eng-breakdown-row rounded-xl border border-[rgba(94,0,11,0.16)] bg-[#FAF3F2] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                  <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[#5C3A3E]">
+                    <Layers className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#960112] shrink-0" />
+                    <span className="truncate">الساعات المسجلة</span>
+                  </div>
+                  <div className="mt-1 text-base sm:text-xl font-extrabold tabular-nums-strict text-[#5E000B]">
+                    {toArabicDigits(result.semesterCredits)} ساعة
+                  </div>
+                </div>
+              </div>
+
+              {result.mode !== 'semester_only' && (
+                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+                  <div className="eng-breakdown-row rounded-xl border border-[rgba(94,0,11,0.16)] bg-[#FFF9ED] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                    <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[#5C3A3E]">
+                      <Award className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#FFA800] shrink-0" />
+                      <span className="truncate">المعدل التراكمي</span>
+                    </div>
+                    <div className="mt-1 text-base sm:text-xl font-extrabold tabular-nums-strict text-[#5E000B]">
+                      {formatGpaArabic(result.cumulativeGpa, university.scaleType)}
+                    </div>
+                  </div>
+
+                  <div className="eng-breakdown-row rounded-xl border border-[rgba(94,0,11,0.16)] bg-[#FFF9ED] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                    <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[#5C3A3E]">
+                      <RefreshCw className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#5E000B] shrink-0" />
+                      <span className="truncate">إجمالي الساعات</span>
+                    </div>
+                    <div className="mt-1 text-base sm:text-xl font-extrabold tabular-nums-strict text-[#5E000B]">
+                      {toArabicDigits(result.totalCumulativeCredits)} ساعة
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Target achievable badge */}
               {result.mode === 'target_planner' && result.targetAchievable !== null && (

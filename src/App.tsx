@@ -16,9 +16,9 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { BackgroundDecorations } from './components/BackgroundDecorations';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
 import { ContactSection } from './components/ContactSection';
+import { DigitalPortalSection } from './components/DigitalPortalSection';
 import { EligibilityAccordion } from './components/EligibilityAccordion';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { GrantsCalculatorSection } from './components/GrantsCalculatorSection';
 import { OfficialLinksSection } from './components/OfficialLinksSection';
 import { PrintCertificate } from './components/PrintCertificate';
 import {
@@ -37,12 +37,13 @@ import { calculateUniversityGpa, CalculatorState } from './engine/gpaCalculator'
 import { trackAnalyticsEvent } from './services/analyticsService';
 import {
   ContactSettings,
-  DEFAULT_EMAIL_SOURCE_LABEL,
   EmergencyState,
   fetchAdminRecordByUid,
   getDefaultContactSettings,
   normalizeConfigShape,
+  normalizeContactSettings,
   saveConfigWithSnapshot,
+  saveContactSettings,
 } from './services/dbService';
 import { auth, db, signOutFirebase } from './services/firebase';
 import { installRuntimeProtection } from './services/securityGuard';
@@ -108,6 +109,7 @@ function getPortalFromHash(hash: string): PortalMode | null {
 function MainApp() {
   const [config, setConfig] = useState<CalculatorSiteConfig>(DEFAULT_CALCULATOR_CONFIG);
   const [previewDraftConfig, setPreviewDraftConfig] = useState<CalculatorSiteConfig | null>(null);
+  const [previewDraftContact, setPreviewDraftContact] = useState<ContactSettings | null>(null);
   const [previewViewport, setPreviewViewport] = useState<'responsive' | 'mobile'>('responsive');
   const [publishingPreview, setPublishingPreview] = useState(false);
   const [previewNotice, setPreviewNotice] = useState('');
@@ -196,17 +198,11 @@ function MainApp() {
     const unsub = onSnapshot(
       doc(db, 'system_meta', 'contact_settings'),
       (snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data();
-        setContactSettings({
-          contactEnabled: d.contactEnabled !== false,
-          recipientEmail: String(d.recipientEmail || '').trim(),
-          emailSourceLabel:
-            String(d.emailSourceLabel || DEFAULT_EMAIL_SOURCE_LABEL).trim() ||
-            DEFAULT_EMAIL_SOURCE_LABEL,
-          updatedBy: String(d.updatedBy || 'root_admin'),
-          updatedAtMs: Date.now(),
-        });
+        if (!snap.exists()) {
+          setContactSettings(getDefaultContactSettings());
+          return;
+        }
+        setContactSettings(normalizeContactSettings(snap.data()));
       },
       () => {}
     );
@@ -264,6 +260,7 @@ function MainApp() {
   }, []);
 
   const activeConfig = previewDraftConfig ?? config;
+  const activeContactSettings = previewDraftContact ?? contactSettings;
 
   const university = useMemo(
     () => getUniversityById(calcState.universityId),
@@ -340,8 +337,13 @@ function MainApp() {
         'تعميم بعد العرض التجريبي',
         'نشر التعديلات على الموقع العام بعد مراجعة العرض التجريبي'
       );
+      if (previewDraftContact) {
+        await saveContactSettings(previewDraftContact, actorLabel, verifiedSession.role);
+        setContactSettings(previewDraftContact);
+      }
       setConfig(safeToPublish);
       setPreviewDraftConfig(null);
+      setPreviewDraftContact(null);
       setPreviewNotice('تم اعتماد وتعميم التعديلات على الموقع العام بنجاح مع حفظ نسخة ما قبل التعديل.');
     } catch {
       setPreviewNotice('تعذر نشر التعديلات، يرجى التحقق من الصلاحيات والاتصال.');
@@ -462,12 +464,14 @@ function MainApp() {
         session={verifiedSession}
         config={config}
         initialDraftConfig={previewDraftConfig}
+        initialDraftContact={previewDraftContact}
         onConfigUpdated={(nextCfg) => {
           setConfig(nextCfg);
           setPreviewDraftConfig(null);
         }}
-        onPreviewDraft={(draft) => {
+        onPreviewDraft={(draft, contactDraft) => {
           setPreviewDraftConfig(draft);
+          setPreviewDraftContact(contactDraft ?? null);
           setPreviewNotice('');
           if (window.location.hash) {
             history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -477,9 +481,11 @@ function MainApp() {
         onSessionCleared={() => {
           setVerifiedSession(null);
           setPreviewDraftConfig(null);
+          setPreviewDraftContact(null);
         }}
         onExitPortal={() => {
           setPreviewDraftConfig(null);
+          setPreviewDraftContact(null);
           exitPortal();
         }}
       />
@@ -507,7 +513,7 @@ function MainApp() {
       return (
         <section
           key="disclaimer"
-          className="rounded-xl bg-gradient-to-l from-[#FFF1D6] to-[#FBE4C7] border border-[#960112]/25 px-3.5 py-2.5 sm:px-5 sm:py-3.5 shadow-xs no-print"
+          className="rounded-2xl bg-[#FFF9ED] border border-[#960112]/20 px-4 py-3 sm:px-5 sm:py-3.5 shadow-xs no-print"
         >
           <div className="flex items-start gap-2.5 sm:gap-3">
             <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-[#960112] text-[#FFA800] mt-0.5">
@@ -543,35 +549,45 @@ function MainApp() {
       }
 
       return (
-        <CalculatorWorkspace
-          key="calculator"
-          config={activeConfig}
-          state={calcState}
-          university={university}
-          result={result}
-          onChangeState={setCalcState}
-          onPrintCertificate={handlePrintCertificate}
-          onDownloadOfflineHtml={handleDownloadOfflineHtml}
-          onResetForm={() => setCalcState(createInitialCalculatorState())}
-        />
+        <div key="calculator" className="space-y-5 sm:space-y-6">
+          {activeConfig.sections.digitalPortal.placement === 'above_calculator' && (
+            <DigitalPortalSection portal={activeConfig.sections.digitalPortal} />
+          )}
+          <CalculatorWorkspace
+            config={activeConfig}
+            state={calcState}
+            university={university}
+            result={result}
+            onChangeState={setCalcState}
+            onPrintCertificate={handlePrintCertificate}
+            onDownloadOfflineHtml={handleDownloadOfflineHtml}
+            onResetForm={() => setCalcState(createInitialCalculatorState())}
+          />
+        </div>
       );
     }
 
     if (key === 'eligibility') {
       return (
-        <EligibilityAccordion
-          key="eligibility"
-          title={activeConfig.sections.eligibilityTitle}
-          generalItems={activeConfig.sections.eligibilityItems}
-          university={university}
-        />
+        <div key="eligibility" className="space-y-5 sm:space-y-6">
+          <EligibilityAccordion
+            title={activeConfig.sections.eligibilityTitle}
+            generalItems={activeConfig.sections.eligibilityItems}
+            university={university}
+          />
+          {activeConfig.sections.digitalPortal.placement === 'below_eligibility' && (
+            <DigitalPortalSection portal={activeConfig.sections.digitalPortal} />
+          )}
+        </div>
       );
     }
 
     if (key === 'links') {
       return (
         <div key="links" className="space-y-4 sm:space-y-5">
-          <GrantsCalculatorSection />
+          {activeConfig.sections.digitalPortal.placement === 'with_links' && (
+            <DigitalPortalSection portal={activeConfig.sections.digitalPortal} />
+          )}
           <OfficialLinksSection
             title={activeConfig.sections.linksTitle}
             links={activeConfig.officialLinks}
@@ -657,6 +673,7 @@ function MainApp() {
                 type="button"
                 onClick={() => {
                   setPreviewDraftConfig(null);
+                  setPreviewDraftContact(null);
                   setPreviewViewport('responsive');
                 }}
                 className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[#FFF1D6] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
@@ -702,12 +719,17 @@ function MainApp() {
 
         {/* Main Content */}
         <main
-          className={`flex-1 w-full ${containerMaxWidth} mx-auto px-3 sm:px-6 py-4 sm:py-7 space-y-4 sm:space-y-6 relative z-10`}
+          className={`flex-1 w-full ${containerMaxWidth} mx-auto px-3 sm:px-6 py-4 sm:py-7 space-y-5 sm:space-y-6 relative z-10`}
         >
           {sectionOrder.map((sec) => renderSection(sec))}
 
+          {!emergency.maintenanceMode &&
+            activeConfig.sections.digitalPortal.placement === 'bottom_of_page' && (
+              <DigitalPortalSection portal={activeConfig.sections.digitalPortal} />
+            )}
+
           {!emergency.maintenanceMode && (
-            <ContactSection settings={contactSettings} />
+            <ContactSection settings={activeContactSettings} />
           )}
 
           {/* Print-only Certificate Layout */}

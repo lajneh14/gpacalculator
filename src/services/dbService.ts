@@ -16,6 +16,8 @@ import {
 import {
   CalculatorSiteConfig,
   DEFAULT_CALCULATOR_CONFIG,
+  DEFAULT_DIGITAL_PORTAL_CONFIG,
+  DigitalPortalConfig,
   normalizeBrandLogoUrl,
 } from '../data/defaultConfig';
 import { AnalyticsRecord, summarizeAnalytics } from './analyticsService';
@@ -130,10 +132,59 @@ export function normalizeUrl(url: string): string {
   return `https://${trimmed}`;
 }
 
+export function normalizeDigitalPortal(
+  raw?: Partial<DigitalPortalConfig>
+): DigitalPortalConfig {
+  const validDisplayModes: DigitalPortalConfig['displayMode'][] = [
+    'banner_bottom_cta',
+    'banner_side_cta',
+    'soft_card',
+    'minimal_strip',
+  ];
+  const validPlacements: DigitalPortalConfig['placement'][] = [
+    'bottom_of_page',
+    'below_eligibility',
+    'with_links',
+    'above_calculator',
+  ];
+  const validLogoModes: DigitalPortalConfig['logoMode'][] = [
+    'engineering',
+    'tasharak',
+    'icon',
+  ];
+
+  const merged = {
+    ...DEFAULT_DIGITAL_PORTAL_CONFIG,
+    ...(raw || {}),
+  };
+
+  return {
+    enabled: Boolean(merged.enabled),
+    title: String(merged.title || DEFAULT_DIGITAL_PORTAL_CONFIG.title).trim().slice(0, 120),
+    description: String(merged.description ?? DEFAULT_DIGITAL_PORTAL_CONFIG.description)
+      .trim()
+      .slice(0, 400),
+    url: normalizeUrl(String(merged.url || DEFAULT_DIGITAL_PORTAL_CONFIG.url)).slice(0, 500),
+    buttonText: String(merged.buttonText || DEFAULT_DIGITAL_PORTAL_CONFIG.buttonText)
+      .trim()
+      .slice(0, 60),
+    displayMode: validDisplayModes.includes(merged.displayMode)
+      ? merged.displayMode
+      : DEFAULT_DIGITAL_PORTAL_CONFIG.displayMode,
+    placement: validPlacements.includes(merged.placement)
+      ? merged.placement
+      : DEFAULT_DIGITAL_PORTAL_CONFIG.placement,
+    logoMode: validLogoModes.includes(merged.logoMode)
+      ? merged.logoMode
+      : DEFAULT_DIGITAL_PORTAL_CONFIG.logoMode,
+  };
+}
+
 export function normalizeConfigShape(data: Partial<CalculatorSiteConfig>): CalculatorSiteConfig {
   const mergedSections = {
     ...DEFAULT_CALCULATOR_CONFIG.sections,
     ...(data.sections || {}),
+    digitalPortal: normalizeDigitalPortal(data.sections?.digitalPortal),
   };
   if (mergedSections.linksTitle === 'القنوات والصفحات الرسمية') {
     mergedSections.linksTitle = 'الصفحات الرسمية';
@@ -406,6 +457,7 @@ function buildConfigPayloadFields(cfg: CalculatorSiteConfig) {
     sections: {
       ...cfg.sections,
       eligibilityItems: (cfg.sections.eligibilityItems || []).slice(0, 20),
+      digitalPortal: normalizeDigitalPortal(cfg.sections.digitalPortal),
     },
     officialLinks: sanitizedLinks,
     layout: cfg.layout,
@@ -976,11 +1028,23 @@ export async function fetchAnalyticsSnapshots(maxItems = 40): Promise<AnalyticsS
 }
 
 export const DEFAULT_EMAIL_SOURCE_LABEL = 'حاسبة نقاط القروض والمنح';
+export const DEFAULT_CONTACT_CATEGORIES = [
+  'استفسار عام',
+  'ملاحظة أو خطأ في الحساب',
+  'اقتراح تطوير',
+  'أخرى',
+];
 
 export interface ContactSettings {
   contactEnabled: boolean;
   recipientEmail: string;
   emailSourceLabel: string;
+  sectionTitle: string;
+  sectionSubtitle: string;
+  submitButtonText: string;
+  successMessage: string;
+  messagePlaceholder: string;
+  categories: string[];
   updatedBy: string;
   updatedAtMs: number;
 }
@@ -1001,11 +1065,48 @@ export interface ContactMessageRecord {
 
 export function getDefaultContactSettings(): ContactSettings {
   return {
-    contactEnabled: true,
+    contactEnabled: false,
     recipientEmail: '',
     emailSourceLabel: DEFAULT_EMAIL_SOURCE_LABEL,
+    sectionTitle: 'أرسل لنا رسالة عبر البريد',
+    sectionSubtitle: 'تواصل مباشرة مع فريق لجنة كلية الهندسة وتشارك لأي استفسار أو اقتراح',
+    submitButtonText: 'إرسال الرسالة للإدارة',
+    successMessage: 'تم إرسال رسالتك إلى الإدارة بنجاح، شكراً لتواصلك معنا.',
+    messagePlaceholder: 'اكتب رسالتك أو استفسارك هنا ليصلنا مباشرة...',
+    categories: [...DEFAULT_CONTACT_CATEGORIES],
     updatedBy: 'root_admin',
     updatedAtMs: 0,
+  };
+}
+
+export function normalizeContactSettings(raw?: Record<string, unknown> | null): ContactSettings {
+  const def = getDefaultContactSettings();
+  if (!raw) return def;
+
+  const rawCategories = Array.isArray(raw.categories)
+    ? raw.categories
+        .map((c) => String(c || '').trim())
+        .filter(Boolean)
+        .slice(0, 15)
+    : def.categories;
+
+  return {
+    contactEnabled: raw.contactEnabled === true,
+    recipientEmail: String(raw.recipientEmail || '').trim(),
+    emailSourceLabel:
+      String(raw.emailSourceLabel || def.emailSourceLabel).trim() || def.emailSourceLabel,
+    sectionTitle: String(raw.sectionTitle || def.sectionTitle).trim() || def.sectionTitle,
+    sectionSubtitle:
+      String(raw.sectionSubtitle || def.sectionSubtitle).trim() || def.sectionSubtitle,
+    submitButtonText:
+      String(raw.submitButtonText || def.submitButtonText).trim() || def.submitButtonText,
+    successMessage:
+      String(raw.successMessage || def.successMessage).trim() || def.successMessage,
+    messagePlaceholder:
+      String(raw.messagePlaceholder || def.messagePlaceholder).trim() || def.messagePlaceholder,
+    categories: rawCategories.length > 0 ? rawCategories : [...DEFAULT_CONTACT_CATEGORIES],
+    updatedBy: String(raw.updatedBy || 'root_admin'),
+    updatedAtMs: toMs(raw.updatedAt),
   };
 }
 
@@ -1015,25 +1116,32 @@ export async function fetchContactSettings(): Promise<ContactSettings> {
     if (!snap.exists()) {
       return getDefaultContactSettings();
     }
-    const d = snap.data();
-    return {
-      contactEnabled: d.contactEnabled !== false,
-      recipientEmail: String(d.recipientEmail || '').trim(),
-      emailSourceLabel: String(d.emailSourceLabel || DEFAULT_EMAIL_SOURCE_LABEL).trim() || DEFAULT_EMAIL_SOURCE_LABEL,
-      updatedBy: String(d.updatedBy || 'root_admin'),
-      updatedAtMs: toMs(d.updatedAt),
-    };
+    return normalizeContactSettings(snap.data());
   } catch {
     return getDefaultContactSettings();
   }
 }
 
 export async function saveContactSettings(
-  settings: Pick<ContactSettings, 'contactEnabled' | 'recipientEmail' | 'emailSourceLabel'>,
-  actorLabel: string
+  settings: Omit<ContactSettings, 'updatedBy' | 'updatedAtMs'>,
+  actorLabel: string,
+  actorRole: 'super_admin' | 'root_admin' = 'root_admin'
 ): Promise<void> {
+  const def = getDefaultContactSettings();
   const cleanEmail = settings.recipientEmail.trim().slice(0, 160);
-  const cleanSource = (settings.emailSourceLabel.trim() || DEFAULT_EMAIL_SOURCE_LABEL).slice(0, 120);
+  const cleanSource = (settings.emailSourceLabel.trim() || def.emailSourceLabel).slice(0, 120);
+  const cleanTitle = (settings.sectionTitle.trim() || def.sectionTitle).slice(0, 120);
+  const cleanSubtitle = (settings.sectionSubtitle.trim() || def.sectionSubtitle).slice(0, 240);
+  const cleanSubmit = (settings.submitButtonText.trim() || def.submitButtonText).slice(0, 80);
+  const cleanSuccess = (settings.successMessage.trim() || def.successMessage).slice(0, 240);
+  const cleanPlaceholder = (settings.messagePlaceholder.trim() || def.messagePlaceholder).slice(0, 200);
+  const cleanCategories = (
+    settings.categories.length > 0 ? settings.categories : DEFAULT_CONTACT_CATEGORIES
+  )
+    .map((c) => c.trim().slice(0, 60))
+    .filter(Boolean)
+    .slice(0, 15);
+
   const ref = doc(db, 'system_meta', 'contact_settings');
 
   try {
@@ -1041,15 +1149,21 @@ export async function saveContactSettings(
       contactEnabled: Boolean(settings.contactEnabled),
       recipientEmail: cleanEmail,
       emailSourceLabel: cleanSource,
+      sectionTitle: cleanTitle,
+      sectionSubtitle: cleanSubtitle,
+      submitButtonText: cleanSubmit,
+      successMessage: cleanSuccess,
+      messagePlaceholder: cleanPlaceholder,
+      categories: cleanCategories.length > 0 ? cleanCategories : [...DEFAULT_CONTACT_CATEGORIES],
       updatedBy: actorLabel.slice(0, 160),
       updatedAt: serverTimestamp(),
     });
-    await writeAuditLog('root_audit_logs', {
+    await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
       actorEmail: actorLabel,
-      actorRole: 'root_admin',
+      actorRole,
       action: 'تحديث إعدادات بريد التواصل',
       target: 'system_meta/contact_settings',
-      details: `تحديث البريد المستقبل: ${cleanEmail || 'غير محدد'} · وسم المصدر: ${cleanSource}`,
+      details: `حالة القسم: ${settings.contactEnabled ? 'مفعل' : 'مطفأ'} · البريد المستقبل: ${cleanEmail || 'غير محدد'} · وسم المصدر: ${cleanSource}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'system_meta/contact_settings');
@@ -1201,17 +1315,47 @@ export async function updateContactMessageStatus(
   }
 }
 
-export async function deleteContactMessage(msgId: string, actorLabel: string): Promise<void> {
+export async function deleteContactMessage(
+  msgId: string,
+  actorLabel: string,
+  actorRole: 'super_admin' | 'root_admin' = 'root_admin'
+): Promise<void> {
   try {
     await deleteDoc(doc(db, 'contact_messages', msgId));
-    await writeAuditLog('root_audit_logs', {
+    await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
       actorEmail: actorLabel,
-      actorRole: 'root_admin',
+      actorRole,
       action: 'حذف رسالة زائر',
       target: `contact_messages/${msgId}`,
-      details: 'تم حذف رسالة تواصل من صندوق البريد السري للمالك.',
+      details: 'تم حذف رسالة تواصل من صندوق البريد الإداري.',
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `contact_messages/${msgId}`);
+  }
+}
+
+export async function deleteAllContactMessages(
+  messages: ContactMessageRecord[],
+  actorLabel: string,
+  actorRole: 'super_admin' | 'root_admin' = 'root_admin'
+): Promise<number> {
+  if (!messages.length) return 0;
+  const targets = messages.slice(0, 200);
+  try {
+    const batch = writeBatch(db);
+    for (const msg of targets) {
+      batch.delete(doc(db, 'contact_messages', msg.id));
+    }
+    await batch.commit();
+    await writeAuditLog(actorRole === 'root_admin' ? 'root_audit_logs' : 'admin_audit_logs', {
+      actorEmail: actorLabel,
+      actorRole,
+      action: 'حذف جميع رسائل البريد',
+      target: 'contact_messages',
+      details: `تم حذف ${targets.length} رسالة من صندوق رسائل الزوار.`,
+    });
+    return targets.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'contact_messages');
   }
 }

@@ -1,27 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Mail, Send } from 'lucide-react';
-import { ContactSettings, submitContactMessage } from '../services/dbService';
+import {
+  ContactSettings,
+  DEFAULT_CONTACT_CATEGORIES,
+  submitContactMessage,
+} from '../services/dbService';
 
 interface ContactSectionProps {
   settings: ContactSettings;
 }
 
-const MESSAGE_CATEGORIES = [
-  'استفسار عام',
-  'ملاحظة أو خطأ في الحساب',
-  'اقتراح تطوير',
-  'أخرى',
-];
-
 export function ContactSection({ settings }: ContactSectionProps) {
+  const categories =
+    settings.categories && settings.categories.length > 0
+      ? settings.categories
+      : DEFAULT_CONTACT_CATEGORIES;
+
   const [senderName, setSenderName] = useState('');
   const [replyContact, setReplyContact] = useState('');
-  const [category, setCategory] = useState(MESSAGE_CATEGORIES[0]);
+  const [category, setCategory] = useState(categories[0]);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [cooldownUntilMs, setCooldownUntilMs] = useState(0);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!categories.includes(category)) {
+      setCategory(categories[0]);
+    }
+  }, [categories, category]);
 
   if (!settings.contactEnabled) return null;
 
@@ -57,7 +65,9 @@ export function ContactSection({ settings }: ContactSectionProps) {
       setCooldownUntilMs(Date.now() + 45_000);
       setFeedback({
         type: 'ok',
-        text: 'تم إرسال رسالتك إلى الإدارة بنجاح، شكراً لتواصلك معنا.',
+        text:
+          settings.successMessage.trim() ||
+          'تم إرسال رسالتك إلى الإدارة بنجاح، شكراً لتواصلك معنا.',
       });
     } catch (err) {
       setFeedback({
@@ -71,18 +81,20 @@ export function ContactSection({ settings }: ContactSectionProps) {
 
   return (
     <section className="eng-card-lg overflow-hidden no-print">
-      <div className="eng-section-bar px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-white flex items-center justify-between gap-2">
+      <div className="eng-section-bar-soft px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFA800] text-[#23080B]">
+          <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#960112] text-[#FFA800]">
             <Mail className="h-4 w-4 sm:h-5 sm:w-5" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-lg font-extrabold text-white truncate">
-              أرسل لنا رسالة عبر البريد
+            <h2 className="text-sm sm:text-lg font-extrabold text-[#5E000B] truncate">
+              {settings.sectionTitle || 'أرسل لنا رسالة عبر البريد'}
             </h2>
-            <p className="text-[11px] sm:text-xs text-[#FFF1D6]/90 truncate">
-              تواصل مباشرة مع فريق لجنة كلية الهندسة وتشارك لأي استفسار أو اقتراح
-            </p>
+            {settings.sectionSubtitle && (
+              <p className="text-[11px] sm:text-xs text-[#5C3A3E] truncate">
+                {settings.sectionSubtitle}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -118,7 +130,7 @@ export function ContactSection({ settings }: ContactSectionProps) {
               placeholder="مثال: أحمد محمد"
               value={senderName}
               onChange={(e) => setSenderName(e.target.value)}
-              className="w-full h-[38px] sm:h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
+              className="w-full h-[38px] sm:h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
             />
           </div>
 
@@ -134,7 +146,7 @@ export function ContactSection({ settings }: ContactSectionProps) {
               placeholder="البريد الإلكتروني أو الهاتف"
               value={replyContact}
               onChange={(e) => setReplyContact(e.target.value)}
-              className="w-full h-[38px] sm:h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
+              className="w-full h-[38px] sm:h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
             />
           </div>
         </div>
@@ -147,9 +159,9 @@ export function ContactSection({ settings }: ContactSectionProps) {
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full h-[38px] sm:h-[42px] px-2.5 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-xs sm:text-sm font-semibold text-[#5E000B] focus:outline-none focus:border-[#960112]"
+              className="w-full h-[38px] sm:h-[42px] px-2.5 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm font-semibold text-[#5E000B] focus:outline-none focus:border-[#960112]"
             >
-              {MESSAGE_CATEGORIES.map((cat) => (
+              {categories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -169,7 +181,7 @@ export function ContactSection({ settings }: ContactSectionProps) {
               placeholder="موضوع مختصر..."
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="w-full h-[38px] sm:h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
+              className="w-full h-[38px] sm:h-[42px] px-3 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
             />
           </div>
         </div>
@@ -183,10 +195,12 @@ export function ContactSection({ settings }: ContactSectionProps) {
             rows={3}
             minLength={5}
             maxLength={2000}
-            placeholder="اكتب رسالتك أو استفسارك هنا ليصلنا مباشرة..."
+            placeholder={
+              settings.messagePlaceholder || 'اكتب رسالتك أو استفسارك هنا ليصلنا مباشرة...'
+            }
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            className="w-full p-2.5 sm:p-3 bg-white border border-[rgba(94,0,11,0.22)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
+            className="w-full p-2.5 sm:p-3 bg-white border border-[rgba(94,0,11,0.2)] eng-btn-radius text-xs sm:text-sm text-[#23080B] focus:outline-none focus:border-[#960112]"
           />
         </div>
 
@@ -197,7 +211,9 @@ export function ContactSection({ settings }: ContactSectionProps) {
             className="w-full sm:w-auto min-h-[42px] px-5 py-2 bg-[#960112] hover:bg-[#5E000B] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold eng-btn-radius inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             <Send className="h-4 w-4" />
-            {sending ? 'جاري إرسال الرسالة...' : 'إرسال الرسالة للإدارة'}
+            {sending
+              ? 'جاري إرسال الرسالة...'
+              : settings.submitButtonText || 'إرسال الرسالة للإدارة'}
           </button>
         </div>
       </form>
